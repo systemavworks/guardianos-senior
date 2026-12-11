@@ -9,6 +9,7 @@ import androidx.lifecycle.lifecycleScope
 import es.guardianos.senior.service.CompanionSpeaker
 import es.guardianos.senior.service.LoudNotificationHelper
 import es.guardianos.senior.service.MemoryReminderWorker
+import es.guardianos.senior.service.QuietHoursManager
 import es.guardianos.senior.service.SeniorCareManager
 import es.guardianos.senior.ui.theme.GuardianOSSeniorTheme
 import es.guardianos.senior.ui.scenes.HomeScreen
@@ -22,6 +23,9 @@ class MainActivity : ComponentActivity() {
         MemoryReminderWorker.scheduleDaily(this)
         lifecycleScope.launch {
             SeniorCareManager.seedDefaultPlan(applicationContext)
+            // Al abrir la app se revisa el modo tranquilo: puede haber cambiado la hora o faltar la
+            // alarma desde el ultimo cambio.
+            QuietHoursManager.sync(applicationContext)
         }
 
         setContent {

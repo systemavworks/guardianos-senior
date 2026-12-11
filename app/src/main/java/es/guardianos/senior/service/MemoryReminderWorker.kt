@@ -29,6 +29,9 @@ class MemoryReminderWorker(
         val today = ReminderCoordinator.todayIsoDate()
         val dayIndex = ReminderCoordinator.dayIndexMondayFirst()
 
+        // Modo tranquilo: el aviso sigue apareciendo, pero ni suena ni habla (misa, medico, siesta).
+        val quiet = QuietHoursManager.isQuietNow(applicationContext)
+
         val dueReminders = dao.getPendingReminders(currentHour, currentMin, dayIndex, today)
         dueReminders.forEach { reminder ->
             val title = "RECUERDO: ${reminder.type.label}"
@@ -38,10 +41,13 @@ class MemoryReminderWorker(
                 context = applicationContext,
                 title = title,
                 message = message,
-                type = "reminder_${reminder.id}"
+                type = "reminder_${reminder.id}",
+                silent = quiet,
             )
-            CompanionSpeaker.initialize(applicationContext)
-            CompanionSpeaker.speak(message)
+            if (!quiet) {
+                CompanionSpeaker.initialize(applicationContext)
+                CompanionSpeaker.speak(message)
+            }
             dao.markTriggeredToday(reminder.id, today)
 
             applicationContext.startActivity(
@@ -64,7 +70,7 @@ class MemoryReminderWorker(
                     message = "Ahora mismo es $orientation",
                     type = "time_check"
                 )
-                CompanionSpeaker.speak("Orientacion temporal. Ahora mismo es $orientation")
+                if (!quiet) CompanionSpeaker.speak("Orientacion temporal. Ahora mismo es $orientation")
             }
         }
 
@@ -80,9 +86,10 @@ class MemoryReminderWorker(
                         context = applicationContext,
                         title = "LISTA DE COMPRA",
                         message = shoppingMessage,
-                        type = "shopping_digest"
+                        type = "shopping_digest",
+                        silent = quiet,
                     )
-                    CompanionSpeaker.speak(shoppingMessage)
+                    if (!quiet) CompanionSpeaker.speak(shoppingMessage)
                     db.auditDao().insert(
                         AuditLogEntity(
                             type = "SHOPPING_DIGEST",

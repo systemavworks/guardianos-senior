@@ -19,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Button
@@ -52,17 +53,27 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import es.guardianos.senior.core.calls.CallGuard
 import es.guardianos.senior.core.contacts.ContactDirectory
+import es.guardianos.senior.core.quiet.QuietSchedule
+import es.guardianos.senior.core.quiet.QuietWindow
 import es.guardianos.senior.data.CaregiverPinManager
 import es.guardianos.senior.data.CaregiverViewModel
 import es.guardianos.senior.data.PlaceSearch
 import es.guardianos.senior.data.PreferencesManager
 import es.guardianos.senior.data.ReminderType
+import es.guardianos.senior.service.CallGuardCenter
+import es.guardianos.senior.service.QuietHoursManager
 import es.guardianos.senior.ui.components.SeniorTabPill
 import es.guardianos.senior.ui.theme.GuardianOSSeniorTheme
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.text.KeyboardOptions
+import java.text.SimpleDateFormat
 import java.time.LocalDate
+import java.time.LocalDateTime
+import java.util.Date
+import java.util.Locale
 
 class CaregiverSettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -138,6 +149,59 @@ private fun CaregiverSettingsRoute(
     var secretWordMessage by remember { mutableStateOf<String?>(null) }
     var secretWordSaved by remember { mutableStateOf(false) }
     var hasSecretWord by remember { mutableStateOf(false) }
+
+    // Modo tranquilo: ratos de silencio que fija la familia en Ajustes.
+    val quietConfig by PreferencesManager.quietConfig(context)
+        .collectAsStateWithLifecycle(initialValue = PreferencesManager.QuietConfig())
+    var soundPermission by remember { mutableStateOf(QuietHoursManager.canChangeSound(context)) }
+    var quietLabel by remember { mutableStateOf("") }
+    var quietStartHour by remember { mutableStateOf("11") }
+    var quietStartMinute by remember { mutableStateOf("0") }
+    var quietEndHour by remember { mutableStateOf("12") }
+    var quietEndMinute by remember { mutableStateOf("30") }
+    var quietMessage by remember { mutableStateOf<String?>(null) }
+    var quietMessageIsError by remember { mutableStateOf(false) }
+    val quietDays = remember { mutableStateListOf(true, true, true, true, true, true, true) }
+    var clockTick by remember { mutableIntStateOf(0) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(30_000)
+            clockTick += 1
+        }
+    }
+    val quietNowWindow = remember(quietConfig, clockTick) {
+        if (!quietConfig.enabled) {
+            null
+        } else {
+            val now = LocalDateTime.now()
+            QuietSchedule.activeWindow(
+                quietConfig.windows,
+                QuietSchedule.dayIndexOf(now.toLocalDate()),
+                now.hour * 60 + now.minute,
+            )
+        }
+    }
+
+    // Filtro de llamadas de desconocidos: agenda de casa + numeros permitidos + 112.
+    val callGuardConfig by PreferencesManager.callGuardConfig(context)
+        .collectAsStateWithLifecycle(initialValue = PreferencesManager.CallGuardConfig())
+    val blockedCall by PreferencesManager.lastBlockedCall(context)
+        .collectAsStateWithLifecycle(initialValue = null)
+    var callRoleHeld by remember { mutableStateOf(CallGuardCenter.hasRole(context)) }
+    var allowedNumberInput by remember { mutableStateOf("") }
+    var callGuardMessage by remember { mutableStateOf<String?>(null) }
+
+    val soundPolicyLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        soundPermission = QuietHoursManager.canChangeSound(context)
+        scope.launch { QuietHoursManager.sync(context) }
+    }
+    val callRoleLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.StartActivityForResult()
+    ) {
+        callRoleHeld = CallGuardCenter.hasRole(context)
+    }
 
     LaunchedEffect(Unit) {
         hasSecretWord = CaregiverPinManager.status(context).hasSecretWord
@@ -447,6 +511,151 @@ private fun CaregiverSettingsRoute(
                         }
                     }) {
                         Text(if (notificationsGranted) "Notificaciones listas" else "Conceder notificaciones")
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFFEDE7F6))
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SectionTitle("Modo tranquilo")
+                    Text(
+                        "Elige los ratos en que el móvil no debe sonar: la misa, el médico, la siesta. " +
+                            "Durante ese rato no suena ni habla. Las llamadas que hagas tú y el 112 funcionan igual.",
+                        fontSize = 14.sp
+                    )
+                    Text(
+                        text = when {
+                            quietNowWindow != null ->
+                                "Ahora: EN SILENCIO hasta las ${QuietSchedule.clock(quietNowWindow.endMinute)} " +
+                                    "(${quietNowWindow.label})"
+                            quietConfig.enabled && quietConfig.windows.isNotEmpty() ->
+                                "Ahora: el móvil suena normal."
+                            else -> "Modo tranquilo apagado."
+                        },
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp,
+                        color = if (quietNowWindow != null) Color(0xFF4A148C) else Color(0xFF1F2937)
+                    )
+                    if (!soundPermission) {
+                        Text(
+                            "Falta el permiso de sonido: sin él el móvil no puede quedarse en silencio.",
+                            fontSize = 14.sp,
+                            color = Color(0xFFB00020)
+                        )
+                        SeniorActionButton(onClick = {
+                            soundPolicyLauncher.launch(QuietHoursManager.policyAccessIntent())
+                        }) {
+                            Text("Dar permiso de sonido")
+                        }
+                    }
+                    SeniorActionButton(onClick = {
+                        scope.launch {
+                            PreferencesManager.setQuietEnabled(context, !quietConfig.enabled)
+                            QuietHoursManager.sync(context)
+                        }
+                    }) {
+                        Text(if (quietConfig.enabled) "Desactivar modo tranquilo" else "Activar modo tranquilo")
+                    }
+
+                    quietConfig.windows.forEach { window ->
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                QuietSchedule.describe(window),
+                                modifier = Modifier.weight(1f),
+                                fontSize = 14.sp
+                            )
+                            SeniorActionButton(onClick = {
+                                scope.launch {
+                                    PreferencesManager.setQuietWindows(context, quietConfig.windows - window)
+                                    QuietHoursManager.sync(context)
+                                }
+                                quietMessage = "Quitado: ${window.label}"
+                                quietMessageIsError = false
+                            }) {
+                                Text("Quitar")
+                            }
+                        }
+                    }
+                    HorizontalDivider()
+                    Text("Añadir un rato de silencio", fontWeight = FontWeight.Bold)
+                    OutlinedTextField(
+                        value = quietLabel,
+                        onValueChange = {
+                            quietLabel = it.take(QuietSchedule.MAX_LABEL_LENGTH)
+                            quietMessage = null
+                        },
+                        label = { Text("Nombre (Misa, Médico...)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        QuietNumberField(quietStartHour, { quietStartHour = it }, "Hora")
+                        Text(":")
+                        QuietNumberField(quietStartMinute, { quietStartMinute = it }, "Min")
+                        Text("a", fontSize = 18.sp, modifier = Modifier.padding(horizontal = 6.dp))
+                        QuietNumberField(quietEndHour, { quietEndHour = it }, "Hora")
+                        Text(":")
+                        QuietNumberField(quietEndMinute, { quietEndMinute = it }, "Min")
+                    }
+                    Text("Días en que empieza", fontSize = 14.sp)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(2.dp)
+                    ) {
+                        QuietSchedule.SHORT_DAY_NAMES.forEachIndexed { index, dayLabel ->
+                            DayToggle(dayLabel, quietDays, index)
+                        }
+                    }
+                    quietMessage?.let { text ->
+                        Text(
+                            text,
+                            fontSize = 14.sp,
+                            color = if (quietMessageIsError) Color(0xFFB00020) else Color(0xFF2E7D32)
+                        )
+                    }
+                    SeniorActionButton(onClick = {
+                        val window = QuietWindow(
+                            label = quietLabel,
+                            startMinute = (quietStartHour.toIntOrNull() ?: -1) * 60 +
+                                (quietStartMinute.toIntOrNull() ?: -1),
+                            endMinute = (quietEndHour.toIntOrNull() ?: -1) * 60 +
+                                (quietEndMinute.toIntOrNull() ?: -1),
+                            days = quietDays.joinToString(separator = "") { if (it) "1" else "0" },
+                        )
+                        when {
+                            QuietSchedule.problem(window) != null -> {
+                                quietMessage = QuietSchedule.problem(window)
+                                quietMessageIsError = true
+                            }
+                            quietConfig.windows.size >= 6 -> {
+                                quietMessage = "Ya hay seis ratos. Quita uno para añadir otro."
+                                quietMessageIsError = true
+                            }
+                            else -> scope.launch {
+                                PreferencesManager.setQuietWindows(context, quietConfig.windows + window)
+                                PreferencesManager.setQuietEnabled(context, true)
+                                QuietHoursManager.sync(context)
+                                quietLabel = ""
+                                quietMessage = "Guardado: ${QuietSchedule.describe(window)}"
+                                quietMessageIsError = false
+                            }
+                        }
+                    }) {
+                        Text("Añadir silencio")
                     }
                 }
             }
@@ -883,6 +1092,132 @@ private fun CaregiverSettingsRoute(
             }
         }
 
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFFE8F5E9))
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SectionTitle("Llamadas de desconocidos")
+                    if (!CallGuardCenter.isSupported()) {
+                        Text(
+                            "Este móvil es anterior a Android 10 y no puede filtrar llamadas. " +
+                                "Todo lo demás funciona igual.",
+                            fontSize = 14.sp
+                        )
+                    } else {
+                        Text(
+                            "Los teléfonos de esta pestaña y el 112 siempre pasan. Un número que nadie " +
+                                "conoce no hace sonar el móvil.",
+                            fontSize = 14.sp
+                        )
+                        Text(
+                            if (callRoleHeld) {
+                                "Permiso de filtrado: concedido"
+                            } else {
+                                "Permiso de filtrado: pendiente"
+                            },
+                            fontWeight = FontWeight.Bold,
+                            color = if (callRoleHeld) Color(0xFF2E7D32) else Color(0xFFB00020)
+                        )
+                        if (!callRoleHeld) {
+                            SeniorActionButton(onClick = {
+                                CallGuardCenter.roleRequestIntent(context)?.let { intent ->
+                                    callRoleLauncher.launch(intent)
+                                }
+                            }) {
+                                Text("Dar permiso de filtrado")
+                            }
+                        }
+                        SeniorActionButton(onClick = {
+                            scope.launch {
+                                PreferencesManager.setCallGuardEnabled(context, !callGuardConfig.enabled)
+                            }
+                            callGuardMessage = if (callGuardConfig.enabled) "Filtro apagado." else "Filtro activado."
+                        }) {
+                            Text(if (callGuardConfig.enabled) "Filtro activado" else "Activar filtro")
+                        }
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Checkbox(
+                                checked = callGuardConfig.blockHidden,
+                                onCheckedChange = { checked ->
+                                    scope.launch { PreferencesManager.setCallGuardBlockHidden(context, checked) }
+                                }
+                            )
+                            Text("Bloquear también los números ocultos")
+                        }
+                        OutlinedTextField(
+                            value = allowedNumberInput,
+                            onValueChange = {
+                                allowedNumberInput = it.take(20)
+                                callGuardMessage = null
+                            },
+                            label = { Text("Otro número permitido") },
+                            keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
+                            singleLine = true,
+                            modifier = Modifier.fillMaxWidth()
+                        )
+                        SeniorActionButton(onClick = {
+                            val clean = CallGuard.normalizeNumber(allowedNumberInput)
+                            if (clean == null) {
+                                callGuardMessage = "Escribe un número de teléfono."
+                            } else scope.launch {
+                                val added = PreferencesManager.addCallGuardNumber(context, clean)
+                                callGuardMessage = if (added) {
+                                    "Permitido: ${CallGuard.prettyNumber(clean)}"
+                                } else {
+                                    "Ese número ya estaba en la lista."
+                                }
+                                allowedNumberInput = ""
+                            }
+                        }) {
+                            Text("Permitir este número")
+                        }
+                        callGuardMessage?.let { text ->
+                            Text(text, fontSize = 14.sp)
+                        }
+                        callGuardConfig.allowedNumbers.sorted().forEach { number ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(CallGuard.prettyNumber(number), modifier = Modifier.weight(1f))
+                                SeniorActionButton(onClick = {
+                                    scope.launch { PreferencesManager.removeCallGuardNumber(context, number) }
+                                }) {
+                                    Text("Quitar")
+                                }
+                            }
+                        }
+                        blockedCall?.let { last ->
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Text(
+                                    "Última bloqueada: ${last.number}${blockedMoment(last.at)}",
+                                    modifier = Modifier.weight(1f),
+                                    fontSize = 14.sp
+                                )
+                                SeniorActionButton(onClick = {
+                                    scope.launch { PreferencesManager.clearBlockedCall(context) }
+                                }) {
+                                    Text("Borrar")
+                                }
+                            }
+                        }
+                        Text(
+                            "Si llaman y no está en la lista, el móvil no suena ni avisa. " +
+                                "La llamada sí queda en el registro del teléfono.",
+                            fontSize = 13.sp
+                        )
+                    }
+                }
+            }
+        }
+
         }
 
         if (selectedTab == 4) {
@@ -1003,6 +1338,26 @@ private fun DayToggle(label: String, selectedDays: MutableList<Boolean>, index: 
         )
         Text(label)
     }
+}
+
+/** Campo corto (HH o MM) del formulario de silencio: solo digitos, dos como maximo. */
+@Composable
+private fun QuietNumberField(value: String, onValueChange: (String) -> Unit, label: String) {
+    OutlinedTextField(
+        value = value,
+        onValueChange = { raw -> onValueChange(raw.filter { it.isDigit() }.take(2)) },
+        label = { Text(label, fontSize = 12.sp) },
+        singleLine = true,
+        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+        modifier = Modifier.width(84.dp),
+    )
+}
+
+/** " · 11 dic, 15:30" para la ultima llamada bloqueada; vacio si no hay fecha. */
+private fun blockedMoment(at: Long): String {
+    if (at <= 0L) return ""
+    val formatter = SimpleDateFormat("d MMM, HH:mm", Locale("es", "ES"))
+    return " · ${formatter.format(Date(at))}"
 }
 
 /** Boton de tipo de aviso con marca cuando es el elegido (medicina, comida, cita...). */

@@ -38,6 +38,8 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import es.guardianos.senior.R
+import es.guardianos.senior.core.quiet.QuietSchedule
+import es.guardianos.senior.core.quiet.QuietWindow
 import es.guardianos.senior.data.CaregiverViewModel
 import es.guardianos.senior.data.PreferencesManager
 import es.guardianos.senior.data.ReminderEntity
@@ -75,6 +77,18 @@ fun HelperScreen(
     val reminders by viewModel.reminders.collectAsStateWithLifecycle()
 
     val now by rememberNow()
+    // Modo tranquilo: si el movil esta en silencio, el mayor lo ve escrito (y sabe por que no suena).
+    val quietConfig by PreferencesManager.quietConfig(context)
+        .collectAsStateWithLifecycle(initialValue = PreferencesManager.QuietConfig())
+    val quietWindow = remember(quietConfig, now) {
+        if (!quietConfig.enabled) {
+            null
+        } else {
+            val day = (now.get(Calendar.DAY_OF_WEEK) + 5) % 7
+            val minute = now.get(Calendar.HOUR_OF_DAY) * 60 + now.get(Calendar.MINUTE)
+            QuietSchedule.activeWindow(quietConfig.windows, day, minute)
+        }
+    }
     // El plan completo del dia, en orden de hora: lo hecho tambien se ve, para que el mayor sepa
     // que ya esta cumplido sin tener que recordarlo.
     val todayPlan = remember(reminders, now) { remindersToday(reminders, now) }
@@ -148,6 +162,10 @@ fun HelperScreen(
             verticalArrangement = Arrangement.spacedBy(12.dp),
         ) {
             item { HelperGreetingCard(now = now, pendingCount = pending.size, doneCount = doneToday) }
+
+            quietWindow?.let { window ->
+                item { HelperQuietCard(window = window) }
+            }
 
             item {
                 Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -303,6 +321,47 @@ private fun HelperGreetingCard(now: Calendar, pendingCount: Int, doneCount: Int)
                 tint = SeniorPalette.HelperViolet,
                 modifier = Modifier.size(52.dp),
             )
+        }
+    }
+}
+
+/**
+ * Aviso de que el movil esta en silencio. El mayor necesita saber por que no suena el telefono
+ * (esta en misa, en el medico) y que sus llamadas siguen funcionando igual.
+ */
+@Composable
+private fun HelperQuietCard(window: QuietWindow) {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = SeniorShape.Card,
+        color = SeniorPalette.SurfaceWarm,
+        shadowElevation = 1.dp,
+    ) {
+        Row(
+            modifier = Modifier.padding(16.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Icon(
+                painter = painterResource(id = R.drawable.ic_shield),
+                contentDescription = null,
+                tint = SeniorPalette.PhotoBlue,
+                modifier = Modifier.size(40.dp),
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "Móvil en silencio hasta las ${QuietSchedule.clock(window.endMinute)}",
+                    style = MaterialTheme.typography.titleLarge,
+                    fontWeight = FontWeight.Bold,
+                    color = SeniorPalette.TextPrimary,
+                )
+                Text(
+                    text = "${window.label.trim().ifEmpty { "Modo tranquilo" }}. " +
+                        "Las llamadas que hagas tú funcionan igual.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = SeniorPalette.TextSecondary,
+                )
+            }
         }
     }
 }

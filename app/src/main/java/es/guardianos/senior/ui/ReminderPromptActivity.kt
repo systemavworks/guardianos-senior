@@ -35,6 +35,7 @@ import androidx.compose.ui.unit.dp
 import androidx.lifecycle.lifecycleScope
 import es.guardianos.senior.R
 import es.guardianos.senior.service.CompanionSpeaker
+import es.guardianos.senior.service.QuietHoursManager
 import es.guardianos.senior.service.ReminderCoordinator
 import es.guardianos.senior.ui.components.SeniorTapSurface
 import es.guardianos.senior.ui.theme.GuardianOSSeniorTheme
@@ -53,7 +54,12 @@ class ReminderPromptActivity : ComponentActivity() {
         val message = intent.getStringExtra("extra_reminder_message").orEmpty().ifBlank { "Tienes una tarea pendiente" }
 
         CompanionSpeaker.initialize(this)
-        CompanionSpeaker.speak(message, flush = true)
+        // Si el movil esta en una ventana de silencio, el aviso se ve pero no se habla.
+        lifecycleScope.launch {
+            if (!QuietHoursManager.isQuietNow(applicationContext)) {
+                CompanionSpeaker.speak(message, flush = true)
+            }
+        }
 
         setContent {
             GuardianOSSeniorTheme {

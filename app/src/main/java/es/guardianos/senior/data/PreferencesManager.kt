@@ -3,10 +3,13 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.preferencesDataStore
+import es.guardianos.senior.core.quiet.QuietSchedule
+import es.guardianos.senior.core.quiet.QuietWindow
 import es.guardianos.senior.core.security.PinGate
 import es.guardianos.senior.core.security.PinPolicy
 import es.guardianos.senior.core.security.SecretWordPolicy
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.flow.map
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "senior_config")
@@ -30,6 +33,28 @@ object PreferencesManager {
         val longitude: Double,
     )
 
+    /**
+     * Modo tranquilo: rato en que el movil no debe sonar. Con la lista vacia no se silencia nada,
+     * aunque el interruptor este encendido.
+     */
+    data class QuietConfig(
+        val enabled: Boolean = false,
+        val windows: List<QuietWindow> = emptyList(),
+    )
+
+    /**
+     * Filtro de llamadas de desconocidos. [allowedNumbers] son los telefonos que la familia añade a
+     * mano; los de la pestaña Familia se leen de Room y el 112 pasa siempre.
+     */
+    data class CallGuardConfig(
+        val enabled: Boolean = false,
+        val blockHidden: Boolean = true,
+        val allowedNumbers: Set<String> = emptySet(),
+    )
+
+    /** Ultima llamada que el filtro no dejo sonar, para que la familia lo vea en el panel. */
+    data class BlockedCall(val number: String, val at: Long)
+
     private object Keys {
         val AUTO_ANSWER = booleanPreferencesKey("auto_answer")
         val AUTO_ANSWER_RINGS = intPreferencesKey("auto_answer_rings")
@@ -47,6 +72,18 @@ object PreferencesManager {
         val WEATHER_PLACE_LON = doublePreferencesKey("weather_place_lon")
         /** Clave de la v1.0.0, que guardaba el PIN en claro: solo se lee para migrarla. */
         val LEGACY_CAREGIVER_PIN = stringPreferencesKey("caregiver_pin")
+
+        /** Modo tranquilo: interruptor, ventanas y el modo de sonido que habia antes de silenciar. */
+        val QUIET_ENABLED = booleanPreferencesKey("quiet_enabled")
+        val QUIET_WINDOWS = stringPreferencesKey("quiet_windows")
+        val QUIET_SAVED_RINGER = intPreferencesKey("quiet_saved_ringer")
+
+        /** Filtro de llamadas de desconocidos. */
+        val CALL_GUARD_ENABLED = booleanPreferencesKey("call_guard_enabled")
+        val CALL_GUARD_BLOCK_HIDDEN = booleanPreferencesKey("call_guard_block_hidden")
+        val CALL_GUARD_ALLOWED = stringSetPreferencesKey("call_guard_allowed")
+        val CALL_GUARD_LAST_NUMBER = stringPreferencesKey("call_guard_last_number")
+        val CALL_GUARD_LAST_AT = longPreferencesKey("call_guard_last_at")
     }
 
     fun autoAnswer(context: Context): Flow<Boolean> =
@@ -162,5 +199,101 @@ object PreferencesManager {
             }
         }
     }
+
+    // --- Modo tranquilo -------------------------------------------------------------------------
+
+    fun quietConfig(context: Context): Flow<QuietConfig> =
+        context.dataStore.data.map { prefs -> prefs.toQuietConfig() }
+
+    /** Lectura puntual para el servicio de silencio (una sola pasada por DataStore). */
+    suspend fun quietConfigNow(context: Context): QuietConfig =
+        context.dataStore.data.first().toQuietConfig()
+
+    suspend fun setQuietEnabled(context: Context, enabled: Boolean) {
+        context.dataStore.edit { prefs -> prefs[Keys.QUIET_ENABLED] = enabled }
+    }
+
+    suspend fun setQuietWindows(context: Context, windows: List<QuietWindow>) {
+        context.dataStore.edit { prefs -> prefs[Keys.QUIET_WINDOWS] = QuietSchedule.encodeAll(windows) }
+    }
+
+    /** Modo de sonido que tenia el movil antes de silenciarlo; -1 si no habia nada guardado. */
+    suspend fun savedRingerNow(context: Context): Int =
+        context.dataStore.data.first()[Keys.QUIET_SAVED_RINGER] ?: -1
+
+    suspend fun setSavedRinger(context: Context, mode: Int) {
+        context.dataStore.edit { prefs -> prefs[Keys.QUIET_SAVED_RINGER] = mode }
+    }
+
+    private fun Preferences.toQuietConfig(): QuietConfig = QuietConfig(
+        enabled = this[Keys.QUIET_ENABLED] ?: false,
+        windows = QuietSchedule.decodeAll(this[Keys.QUIET_WINDOWS]),
+    )
+
+    // --- Llamadas de desconocidos --------------------------------------------------------------
+
+    fun callGuardConfig(context: Context): Flow<CallGuardConfig> =
+        context.dataStore.data.map { prefs -> prefs.toCallGuardConfig() }
+
+    /** Lectura puntual desde el filtro de llamadas: tiene que responder en milisegundos. */
+    suspend fun callGuardConfigNow(context: Context): CallGuardConfig =
+        context.dataStore.data.first().toCallGuardConfig()
+
+    suspend fun setCallGuardEnabled(context: Context, enabled: Boolean) {
+        context.dataStore.edit { prefs -> prefs[Keys.CALL_GUARD_ENABLED] = enabled }
+    }
+
+    suspend fun setCallGuardBlockHidden(context: Context, blockHidden: Boolean) {
+        context.dataStore.edit { prefs -> prefs[Keys.CALL_GUARD_BLOCK_HIDDEN] = blockHidden }
+    }
+
+    /** Añade un telefono a la lista de permitidos; devuelve false si estaba vacio o repetido. */
+    suspend fun addCallGuardNumber(context: Context, number: String): Boolean {
+        val clean = number.trim()
+        if (clean.isEmpty()) return false
+        var added = false
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.CALL_GUARD_ALLOWED] ?: emptySet()
+            if (clean !in current) {
+                prefs[Keys.CALL_GUARD_ALLOWED] = current + clean
+                added = true
+            }
+        }
+        return added
+    }
+
+    suspend fun removeCallGuardNumber(context: Context, number: String) {
+        context.dataStore.edit { prefs ->
+            val current = prefs[Keys.CALL_GUARD_ALLOWED] ?: emptySet()
+            prefs[Keys.CALL_GUARD_ALLOWED] = current - number
+        }
+    }
+
+    /** Ultima llamada bloqueada (null si no hay ninguna anotada). */
+    fun lastBlockedCall(context: Context): Flow<BlockedCall?> =
+        context.dataStore.data.map { prefs ->
+            val number = prefs[Keys.CALL_GUARD_LAST_NUMBER] ?: return@map null
+            BlockedCall(number = number, at = prefs[Keys.CALL_GUARD_LAST_AT] ?: 0L)
+        }
+
+    suspend fun recordBlockedCall(context: Context, number: String) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.CALL_GUARD_LAST_NUMBER] = number
+            prefs[Keys.CALL_GUARD_LAST_AT] = System.currentTimeMillis()
+        }
+    }
+
+    suspend fun clearBlockedCall(context: Context) {
+        context.dataStore.edit { prefs ->
+            prefs.remove(Keys.CALL_GUARD_LAST_NUMBER)
+            prefs.remove(Keys.CALL_GUARD_LAST_AT)
+        }
+    }
+
+    private fun Preferences.toCallGuardConfig(): CallGuardConfig = CallGuardConfig(
+        enabled = this[Keys.CALL_GUARD_ENABLED] ?: false,
+        blockHidden = this[Keys.CALL_GUARD_BLOCK_HIDDEN] ?: true,
+        allowedNumbers = this[Keys.CALL_GUARD_ALLOWED] ?: emptySet(),
+    )
 }
 

@@ -38,12 +38,15 @@ Componentes relevantes:
 - HelperActivity + HelperScreen: ayudante conversacional local. Enseña el plan completo del día
   ordenado por horas (hecho y pendiente), permite confirmarlo, repetir la voz, consultar la hora,
   abrir LLAMAR o el panel de avisos (con PIN) y explica para qué sirve EMERGENCIA. La preferencia de
-  voz (`voice_enabled`) se guarda en DataStore.
+  voz (`voice_enabled`) se guarda en DataStore. Si la familia ha programado un rato de silencio y se
+  está cumpliendo, aparece una tarjeta «Móvil en silencio hasta las HH:MM» con el nombre del rato.
 - PhotoGalleryActivity + PhotoGalleryScreen: galería interna.
 - SafeInboxActivity + SafeInboxScreen: bandeja simplificada de mensajes.
 - ReminderPromptActivity: confirmación asistida de tareas, con cuenta atrás, repetición en voz alta
   y botones con el mismo "press guard" que la Home.
-- CaregiverSettingsActivity: panel de mantenimiento/cuidado protegido por PIN o palabra secreta.
+- CaregiverSettingsActivity: panel de mantenimiento/cuidado protegido por PIN o palabra secreta. En
+  Ajustes se configuran los ratos del modo tranquilo y en Familia el filtro de llamadas (permiso de
+  filtrado, lista blanca extra y última llamada bloqueada).
 
 ### 2.2 Domain/Service Layer
 
@@ -60,6 +63,16 @@ Componentes relevantes:
 - MemoryReminderWorker: ciclo periódico de recordatorios y digest de compra; programa alarmas exactas
   para avisos recurrentes y para citas de un solo día (`onDate`).
 - ReminderCoordinator: coordinación de confirmación, snooze y escalado.
+- QuietHoursManager: aplica las ventanas del modo tranquilo (tono en silencio y vuelta al modo
+  anterior), consulta `isQuietNow` para que los avisos no hablen y programa la siguiente frontera con
+  `AlarmScheduler`. Sin `ACCESS_NOTIFICATION_POLICY` no toca el sonido y lo dice en el panel.
+- QuietTickReceiver: recibe la alarma de frontera, los cambios de hora y los cambios de zona horaria,
+  y vuelve a sincronizar el modo tranquilo. `BootReceiver` y `MainActivity` hacen lo mismo al
+  arrancar y al abrir la app.
+- CallGuardService (`CallScreeningService`, rol `ROLE_CALL_SCREENING`): consulta `CallGuardCenter`,
+  silencia la llamada desconocida (sin rechazarla, sin avisar al mayor y dejándola en el registro) y
+  anota la última llamada bloqueada. `CallGuardCenter` compone la lista blanca (agenda de Familia,
+  números extra y 112) y gestiona el permiso de filtrado.
 - FallDetectionService: servicio foreground de detección de impacto; avisa en voz alta, ofrece PARAR
   en la notificación fija y, tras 10 segundos sin cancelar, abre el 112.
 - LoudNotificationHelper: canal/alertas críticas.
@@ -86,8 +99,9 @@ Componentes relevantes:
   CaregiverEntity (con `relation` para LLAMAR), ShoppingItemEntity, AuditLogEntity.
 - Migración 2 → 3 con `ALTER TABLE` (papel del contacto y fecha única); `fallbackToDestructiveMigration`
   queda solo como red de seguridad para bases antiguas o rotas.
-- PreferencesManager (DataStore): preferencias, PIN y palabra secreta (ambos como hash con sal) y la
-  ciudad elegida para el tiempo (`WeatherPlace`).
+- PreferencesManager (DataStore): preferencias, PIN y palabra secreta (ambos como hash con sal), la
+  ciudad elegida para el tiempo (`WeatherPlace`), las ventanas del modo tranquilo (`QuietConfig`) y el
+  filtro de llamadas (`CallGuardConfig`, última llamada bloqueada).
 - ViewModels: MessageViewModel, CaregiverViewModel.
 - WeatherClient: MET Norway (`api.met.no`) con User-Agent propio; agrupa días con `DailyForecast` y
   usa la ciudad configurada (o la última posición del móvil) sin tocar el GPS si hay ciudad.
@@ -95,6 +109,9 @@ Componentes relevantes:
 - NewsClient: RSS de El Mundo, ABC y Europa Press; si hay ciudad, añade delante los titulares de la
   zona (Google News por búsqueda) y tolera fallos parciales.
 - RadioStations: lista corta de emisoras con enlaces comprobados.
+- Reglas puras en `core`: `QuietSchedule` (ventanas del modo tranquilo, cruce de medianoche y próximo
+  cambio) y `CallGuard` (normalización de números, llamadas ocultas y decisión de bloquear), con tests
+  JVM.
 
 ### 2.4 Integration Layer
 
@@ -122,6 +139,12 @@ Componentes relevantes:
 6. Si no hay confirmación, se incrementa missedCount y puede escalar por SMS.
 7. EMERGENCIA (pulsación mantenida) activa la vigilancia de caídas; si hay golpe, avisa, espera 10 s
    con opción de PARAR y después abre el 112.
+8. Modo tranquilo: en las ventanas que fija la familia, el móvil se pone en silencio; la alarma de
+   frontera, los cambios de hora y el arranque recalculan el estado, y al terminar vuelve el tono que
+   había antes. Los avisos de ese rato aparecen en pantalla sin sonido ni voz.
+9. Filtro de llamadas: el sistema consulta `CallGuardService` antes de sonar. Los teléfonos de Familia,
+   los números extra y el 112 pasan; un desconocido se silencia sin molestar al mayor y queda anotado
+   en el panel de la familia.
 
 ## 4. Navegación y entradas
 
@@ -149,6 +172,9 @@ Componentes relevantes:
   16 bytes) en `core/security`: nunca en claro. La palabra secreta se normaliza (minúsculas, sin
   acentos ni espacios) y comparte contador de fallos y bloqueo con el PIN.
 - La cámara no captura imágenes: solo vista previa, sin archivos ni envíos.
+- El modo tranquilo necesita `ACCESS_NOTIFICATION_POLICY` y el filtro de llamadas el rol
+  `ROLE_CALL_SCREENING`: los dos los concede el usuario desde el panel y la app no hace nada si
+  faltan (se dice en pantalla). Ninguno de los dos sale del móvil.
 
 ## 7. Build y toolchain
 

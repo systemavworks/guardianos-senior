@@ -28,6 +28,8 @@ class BootReceiver : BroadcastReceiver() {
                 CoroutineScope(SupervisorJob() + Dispatchers.IO).launch {
                     try {
                         MemoryReminderWorker.rescheduleAll(appContext)
+                        // Las alarmas del modo tranquilo tambien se pierden al apagar el movil.
+                        QuietHoursManager.sync(appContext)
                     } catch (e: Exception) {
                         // Un fallo al reprogramar no debe tumbar el receptor.
                         android.util.Log.w("BootReceiver", "No se pudieron reprogramar los recordatorios", e)

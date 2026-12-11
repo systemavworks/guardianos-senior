@@ -5,6 +5,18 @@ Todas las mejoras relevantes del proyecto se documentan aquí.
 ## [Unreleased]
 
 ### Added
+- Modo tranquilo («silencio automático»): ventanas con nombre, días y horas —también de un día para
+  otro, como de 23:00 a 08:00— que ponen el móvil en silencio y devuelven el tono que había al
+  terminar. Se configuran en el panel (Ajustes), se aplican con una alarma exacta más los cambios de
+  hora y zona horaria, y se ven en el AYUDANTE («Móvil en silencio hasta las 12:30»). Sin
+  `ACCESS_NOTIFICATION_POLICY` no se toca el sonido y el panel lo explica.
+- Filtro de llamadas de desconocidos (`CallGuardService` + `CallGuardCenter`, rol
+  `ROLE_CALL_SCREENING`): la agenda de Familia, los números extra y el 112 pasan; un número que nadie
+  conoce se silencia sin rechazarse y la familia ve la última llamada bloqueada en el panel. Opción de
+  bloquear también los números ocultos. En Android 9 o anterior el panel dice que no está disponible.
+- Reglas puras nuevas en `core`: `QuietSchedule` (ventanas, cruce de medianoche, próximo cambio y
+  descripciones en castellano) y `CallGuard` (prefijos +34/0034, ocultos y decisión), con 19 tests JVM
+  (86 en `core` en total).
 - LLAMAR (`CallActivity` + `CallScreen`): agenda de casa con el papel delante (hija, hijo, cuidador,
   médico, vecino, otro), cuidador principal primero, 112 y marcador libre. El orden y las etiquetas
   viven en `core/contacts/ContactDirectory` con tests JVM.
@@ -58,6 +70,11 @@ Todas las mejoras relevantes del proyecto se documentan aquí.
 - 7 tests JVM nuevos de `SecretWordPolicy` (60 tests en `core` en total).
 
 ### Changed
+- Los recordatorios respetan el modo tranquilo: durante una ventana de silencio el aviso aparece en
+  pantalla pero no suena (canal `quiet_alerts`) ni se habla; la voz sigue disponible si el mayor pulsa
+  OÍR o REPETIR. La notificación de emergencia y la detección de caídas no se silencian nunca.
+- El panel de la familia separa las dos funciones nuevas: Modo tranquilo en Ajustes y Llamadas de
+  desconocidos en Familia, con el estado real del permiso y de la última llamada bloqueada.
 - La Home añade las pastillas PREGUNTAR y MÁS COSAS y reduce el alto de las tarjetas para que
   EMERGENCIA siga viéndose sin desplazar.
 - Las pantallas nuevas dibujan bajo el recorte de pantalla (`shortEdges` + `safeDrawing`): se acabó
@@ -99,6 +116,8 @@ Todas las mejoras relevantes del proyecto se documentan aquí.
 - Revisión de APIs deprecadas (SMS y audio routing).
 - Mejora de resiliencia en flujos de permisos denegados.
 - FSM cerrada para el diálogo por voz del ayudante (reconocimiento, no solo síntesis).
+- Prueba en móvil real del rol de filtrado de llamadas y del modo tranquilo en Android 10, 12 y 14
+  (incluido el comportamiento del fabricante con el rol de filtrado).
 
 ## [1.0.0] - 2026-05-01
 

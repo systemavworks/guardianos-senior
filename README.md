@@ -16,10 +16,10 @@ scripts/build.sh :app:assembleDebug
 
 Build y tests validados el 11 de diciembre de 2026:
 
-- `:app:assembleDebug` → APK de ~13,8 MB (`app/build/outputs/apk/debug/app-debug.apk`).
+- `:app:assembleDebug` → APK de ~13,4 MB (`app/build/outputs/apk/debug/app-debug.apk`).
 - `:app:testDebugUnitTest` → 13 tests, 0 fallos.
-- `:core:test` → 67 tests en 8 clases, 0 fallos (incluye voz, contactos, previsión, PIN y palabra
-  secreta).
+- `:core:test` → 86 tests en 10 clases, 0 fallos (incluye voz, contactos, previsión, PIN, palabra
+  secreta, modo tranquilo y filtro de llamadas).
 
 Entorno de compilación comprobado (detalle en [docs/BUILD.md](docs/BUILD.md)): JDK 21 Temurin
 completo en `~/jdk21` y Android SDK 35 en `~/Android/Sdk`.
@@ -75,8 +75,8 @@ en vez de dejar la pantalla vacía.
 | ¿Dónde estoy? | Sí (posición GPS de ahora, último dato si no hay GPS) y aviso por SMS |
 | Linterna | Sí (`Flashlight`, sin abrir la cámara) |
 | Cámara con lupa | Sí (`CameraActivity` + `CameraScreen`: 1x a 5x y linterna) |
-| Silencio automático (misa/médico) | Pendiente |
-| Bloqueo de llamadas de desconocidos | Pendiente (`CallScreeningService` + rol) |
+| Silencio automático (misa/médico) | Sí (Modo tranquilo: ventanas por día y hora, con vuelta al sonido anterior) |
+| Bloqueo de llamadas de desconocidos | Sí (`CallGuardService` + rol de filtrado; agenda de casa y 112 como lista blanca) |
 | Palabra secreta en vez de PIN | Sí (`SecretWordPolicy`, alternativa al PIN del panel) |
 | App de familia + órdenes remotas (Supabase) | Fuera de alcance de este repositorio |
 
@@ -107,6 +107,9 @@ en vez de dejar la pantalla vacía.
 - Galería interna (`PhotoGalleryActivity`) con permisos runtime y visualización Compose.
 - Bandeja segura de mensajes (`SafeInboxActivity` + `SafeInboxScreen`).
 - Ayudante con pantalla propia (`HelperActivity` + `HelperScreen`) y voz (TTS) silenciable.
+- Modo tranquilo: cuando llega una ventana de silencio, el AYUDANTE enseña «Móvil en silencio hasta
+  las 12:30» y explica que las llamadas que hace el mayor funcionan igual. Durante ese rato los
+  avisos aparecen en pantalla pero no suenan ni hablan.
 - Confirmación de recordatorios (`ReminderPromptActivity`) con cuenta atrás, snooze y repetición en
   voz alta.
 - Emergencia/detección de caídas (`FallDetectionService`) con aviso hablado y PARAR desde la
@@ -131,6 +134,12 @@ en vez de dejar la pantalla vacía.
   y borrado. El papel es lo que ve el mayor en LLAMAR.
 - Ciudad del tiempo y de las noticias locales (se busca por nombre y se guarda con coordenadas), o
   vuelta al GPS del móvil.
+- Modo tranquilo: ventanas con nombre, días y hora de inicio y fin (también de un día para otro, como
+  de 23:00 a 08:00). Se activa o desactiva sin borrar los ratos ya guardados y avisa de si falta el
+  permiso de sonido del sistema.
+- Llamadas de desconocidos: filtro con la agenda de Familia como lista blanca, 112 siempre permitido,
+  números extra que la familia añade a mano, opción de bloquear también los ocultos y aviso de la
+  última llamada bloqueada. Requiere el permiso de filtrado del sistema (Android 10 o superior).
 - Lista de compra (pendiente/comprado).
 - Solicitud guiada de permisos críticos (SMS y notificaciones).
 
@@ -147,8 +156,10 @@ app/src/main/java/es/guardianos/senior/
     ui/screens/   Inbox, galería, ayudante, llamar, tiempo, noticias, radio, ubicación, cámara y PREGUNTAR
     ui/theme/     Tema Compose + Atkinson Hyperlegible Next
 core/src/main/kotlin/es/guardianos/senior/core/
+    calls/        Filtro de llamadas de desconocidos (prefijos, ocultos y agenda de casa)
     contacts/     Orden y papeles de la pantalla LLAMAR (hija, médico, vecino...)
     home/         Orden de botones del launcher
+    quiet/        Ventanas del modo tranquilo (días, medianoche y próximo cambio)
     security/     PIN (hash + bloqueo) y palabra secreta (hash + sal)
     voice/        Interpretación de frases de PREGUNTAR (reglas, sin red)
     weather/      Agrupación diaria y nombres de símbolos MET Norway
@@ -159,7 +170,8 @@ Persistencia local:
 - Room (`SeniorDatabase`, versión 3) para recordatorios, mensajes, cuidadores, auditoría y compra.
   La migración 2 → 3 añade `caregivers.relation` y `reminders.onDate` con `ALTER TABLE` (sin borrar
   los datos de la familia).
-- DataStore (`PreferencesManager`) para configuración rápida, PIN y ciudad del tiempo.
+- DataStore (`PreferencesManager`) para configuración rápida, PIN, ciudad del tiempo, ventanas del
+  modo tranquilo y filtro de llamadas (lista blanca, última llamada bloqueada).
 
 ## Stack técnico
 
@@ -220,6 +232,9 @@ Declarados en [app/src/main/AndroidManifest.xml](app/src/main/AndroidManifest.xm
 - `POST_NOTIFICATIONS`
 - `READ_EXTERNAL_STORAGE` (maxSdk 32)
 - `READ_MEDIA_IMAGES`
+- `ACCESS_NOTIFICATION_POLICY` (modo tranquilo: cambiar el tono de llamada)
+- El `CallGuardService` declara `android:permission="android.permission.BIND_SCREENING_SERVICE"`; no es
+  un permiso que se pida al usuario: el acceso se concede con el rol de filtrado del sistema.
 
 En el móvil de prueba, `pm grant` está restringido por el fabricante: los permisos de micrófono y
 ubicación se probaron aceptando el diálogo del sistema (que es el flujo real del mayor).
@@ -238,6 +253,13 @@ ubicación se probaron aceptando el diálogo del sistema (que es el flujo real d
   datos, no analítica.
 - LLAMAR no marca nunca sola: abre el marcador del móvil con el número puesto (también el 112), para
   que el mayor confirme la llamada.
+- Modo tranquilo: solo cambia el tono de llamada del móvil (no toca el modo No molestar ni las
+  alarmas del sistema). Si falta `ACCESS_NOTIFICATION_POLICY`, no se silencia nada y el panel lo dice.
+  Durante la ventana, los avisos se ven pero no suenan ni hablan; la voz sí responde si el mayor pulsa
+  OÍR o REPETIR.
+- Filtro de llamadas: la llamada bloqueada no se rechaza, se silencia (quien llama oye tono y cuelga),
+  no se avisa al mayor y queda en el registro del teléfono. La agenda de Familia, los números extra y
+  el 112 siempre pasan. En Android 9 o anterior este filtro no está disponible y el panel lo explica.
 - La letra Atkinson Hyperlegible Next viene del proyecto AbueloOS con licencia SIL OFL 1.1; el texto
   completo está en `app/src/main/res/raw/ofl_atkinson_hyperlegible_next.txt`.
 - La app no envía la ubicación a nadie por su cuenta: AQUÍ ESTOY rellena un SMS que el mayor revisa y
@@ -266,8 +288,10 @@ ubicación se probaron aceptando el diálogo del sistema (que es el flujo real d
   completado en esta iteración.
 - Entorno de compilación estable (JDK 21 completo y SDK fuera de `/tmp`) con `scripts/build.sh`,
   documentado en [docs/BUILD.md](docs/BUILD.md): completado en esta iteración.
-- Silencio automático programado (misa, médico): pendiente.
-- Bloqueo de llamadas de desconocidos (`CallScreeningService` + rol del sistema): pendiente.
+- Silencio automático programado (misa, médico): completado en esta iteración (Modo tranquilo, con
+  ventanas por día y hora y vuelta al sonido anterior).
+- Bloqueo de llamadas de desconocidos (`CallScreeningService` + rol del sistema): completado en esta
+  iteración.
 - Tests de instrumentación de PREGUNTAR, de la radio y de la cámara (arranque/parada): pendiente.
 
 ## Licencia

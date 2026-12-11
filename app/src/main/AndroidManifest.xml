@@ -19,6 +19,8 @@
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
+    <!-- Modo tranquilo: el movil solo deja cambiar el tono de llamada con este permiso de politica. -->
+    <uses-permission android:name="android.permission.ACCESS_NOTIFICATION_POLICY" />
 
     <!--
         La camara es opcional: sin ella la app funciona igual y la tarjeta CÁMARA no aparece.
@@ -183,6 +185,33 @@
                 <action android:name="android.service.notification.NotificationListenerService" />
             </intent-filter>
         </service>
+
+        <!--
+            Filtro de llamadas de desconocidos. El sistema solo se lo pide a la app que tiene el rol
+            ROLE_CALL_SCREENING (Android 10+); los telefonos de Familia y el 112 siempre pasan.
+        -->
+        <service
+            android:name=".service.CallGuardService"
+            android:exported="true"
+            android:permission="android.permission.BIND_SCREENING_SERVICE">
+            <intent-filter>
+                <action android:name="android.telecom.CallScreeningService" />
+            </intent-filter>
+        </service>
+
+        <!--
+            Modo tranquilo: empieza y acaba cada ventana de silencio. Tambien escucha cambios de hora
+            y de zona horaria para que el silencio no se quede pegado si el movil cambia el reloj.
+        -->
+        <receiver
+            android:name=".service.QuietTickReceiver"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="es.guardianos.senior.QUIET_TICK" />
+                <action android:name="android.intent.action.TIME_SET" />
+                <action android:name="android.intent.action.TIMEZONE_CHANGED" />
+            </intent-filter>
+        </receiver>
 
         <receiver
             android:name=".service.ReminderBroadcastReceiver"
