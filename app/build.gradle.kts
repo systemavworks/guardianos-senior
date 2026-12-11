@@ -46,6 +46,9 @@ android {
 }
 
 dependencies {
+    // Reglas puras compartidas (PIN, firmas, orden de botones) con tests de JVM.
+    implementation(project(":core"))
+
     implementation(platform("androidx.compose:compose-bom:2024.10.01"))
     implementation("androidx.activity:activity-compose:1.9.2")
     implementation("androidx.appcompat:appcompat:1.7.0")
@@ -66,6 +69,13 @@ dependencies {
     // Carga de imágenes
     implementation("io.coil-kt:coil-compose:2.7.0")
     
+    // Camara con lupa (CÁMARA): vista previa, zoom por botones y linterna.
+    val camerax = "1.4.0"
+    implementation("androidx.camera:camera-core:$camerax")
+    implementation("androidx.camera:camera-camera2:$camerax")
+    implementation("androidx.camera:camera-lifecycle:$camerax")
+    implementation("androidx.camera:camera-view:$camerax")
+
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.1.5")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.5.1")

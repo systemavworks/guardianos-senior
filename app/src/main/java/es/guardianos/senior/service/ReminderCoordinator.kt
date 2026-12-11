@@ -1,10 +1,8 @@
 package es.guardianos.senior.service
 
-import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.os.Build
 import es.guardianos.senior.data.SeniorDatabase
 import es.guardianos.senior.ui.ReminderPromptActivity
 import java.time.LocalDate
@@ -92,11 +90,6 @@ object ReminderCoordinator {
         )
 
         val triggerAt = System.currentTimeMillis() + minutes * 60_000L
-        val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            alarmManager.setExactAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent)
-        } else {
-            alarmManager.setExact(AlarmManager.RTC_WAKEUP, triggerAt, pendingIntent)
-        }
+        AlarmScheduler.scheduleAt(context, triggerAt, pendingIntent)
     }
 }

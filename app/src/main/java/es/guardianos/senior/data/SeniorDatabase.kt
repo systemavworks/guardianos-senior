@@ -65,6 +65,10 @@ interface ReminderDao {
     @Query("SELECT * FROM reminders ORDER BY hour ASC, minute ASC")
     fun getAll(): Flow<List<ReminderEntity>>
 
+    /** Lectura puntual para reprogramar alarmas tras un arranque o una actualizacion. */
+    @Query("SELECT * FROM reminders")
+    suspend fun getAllOnce(): List<ReminderEntity>
+
     @Query(
         """
         SELECT * FROM reminders

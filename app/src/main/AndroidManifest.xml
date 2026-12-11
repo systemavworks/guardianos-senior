@@ -1,12 +1,18 @@
 <?xml version="1.0" encoding="utf-8"?>
 <manifest xmlns:android="http://schemas.android.com/apk/res/android">
 
+    <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.CALL_PHONE" />
     <uses-permission android:name="android.permission.SEND_SMS" />
     <uses-permission android:name="android.permission.ACCESS_FINE_LOCATION" />
     <uses-permission android:name="android.permission.ACCESS_COARSE_LOCATION" />
+    <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.RECORD_AUDIO" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
-    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_HEALTH" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_SPECIAL_USE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PLAYBACK" />
+    <uses-permission android:name="android.permission.SCHEDULE_EXACT_ALARM" />
     <uses-permission android:name="android.permission.RECEIVE_BOOT_COMPLETED" />
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.VIBRATE" />
@@ -14,13 +20,21 @@
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
 
+    <!--
+        La camara es opcional: sin ella la app funciona igual y la tarjeta CÁMARA no aparece.
+        No se declara hardware de camara obligatorio para no bloquear la instalacion.
+    -->
+    <uses-feature
+        android:name="android.hardware.camera.any"
+        android:required="false" />
+
     <application
         android:allowBackup="false"
         android:dataExtractionRules="@xml/data_extraction_rules"
         android:fullBackupContent="false"
-        android:icon="@drawable/ic_emergency"
+        android:icon="@mipmap/ic_launcher"
         android:label="GuardianOS Senior"
-        android:roundIcon="@drawable/ic_emergency"
+        android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/Theme.GuardianOSSenior"
         android:enableOnBackInvokedCallback="true">
@@ -46,6 +60,15 @@
                 <category android:name="android.intent.category.HOME" />
                 <category android:name="android.intent.category.DEFAULT" />
             </intent-filter>
+            <!--
+                Ademas aparece en el cajon de aplicaciones: la familia necesita una forma de abrirla
+                sin tener que cambiar el launcher del movil. El filtro HOME se mantiene aparte para
+                que el sistema siga ofreciendola como "aplicacion de inicio".
+            -->
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
         </activity>
 
         <activity
@@ -58,6 +81,57 @@
 
         <activity
             android:name=".ui.CaregiverSettingsActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.GuardianOSSenior" />
+
+        <activity
+            android:name=".ui.HelperActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.GuardianOSSenior" />
+
+        <!-- PREGUNTAR: voz; necesita el microfono, que se pide en la propia pantalla. -->
+        <activity
+            android:name=".ui.AskActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.GuardianOSSenior"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".ui.MoreActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.GuardianOSSenior" />
+
+        <activity
+            android:name=".ui.WeatherActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.GuardianOSSenior" />
+
+        <activity
+            android:name=".ui.NewsActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.GuardianOSSenior" />
+
+        <activity
+            android:name=".ui.RadioActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.GuardianOSSenior" />
+
+        <activity
+            android:name=".ui.WhereAmIActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.GuardianOSSenior" />
+
+        <!-- Camara con lupa: pide el permiso en la propia pantalla. -->
+        <activity
+            android:name=".ui.CameraActivity"
             android:exported="false"
             android:screenOrientation="portrait"
             android:theme="@style/Theme.GuardianOSSenior" />
@@ -77,7 +151,22 @@
         <service
             android:name=".service.FallDetectionService"
             android:exported="false"
-            android:foregroundServiceType="health" />
+            android:foregroundServiceType="specialUse">
+            <!--
+                El servicio vigila las caidas con el acelerometro y no encaja en los tipos de primer
+                plano de Android 14: "health" exige permisos de salud que no pedimos y haria fallar
+                startForeground(). Con "specialUse" hay que declarar el motivo aqui.
+            -->
+            <property
+                android:name="android.app.PROPERTY_SPECIAL_USE_FGS_SUBTYPE"
+                android:value="deteccion_de_caidas_y_alerta_a_la_familia" />
+        </service>
+
+        <!-- Radio en segundo plano: la notificacion con PARAR está siempre a mano. -->
+        <service
+            android:name=".service.RadioService"
+            android:exported="false"
+            android:foregroundServiceType="mediaPlayback" />
 
         <service
             android:name=".integration.WhatsAppSafeMonitor"
@@ -98,10 +187,13 @@
 
         <receiver
             android:name=".service.BootReceiver"
+            android:directBootAware="true"
             android:enabled="true"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
+                <action android:name="android.intent.action.LOCKED_BOOT_COMPLETED" />
+                <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
         </receiver>
     </application>

@@ -3,19 +3,36 @@ import android.content.Context
 import androidx.datastore.core.DataStore
 import androidx.datastore.preferences.core.*
 import androidx.datastore.preferences.preferencesDataStore
+import es.guardianos.senior.core.security.PinGate
+import es.guardianos.senior.core.security.PinPolicy
+import es.guardianos.senior.core.security.SecretWordPolicy
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
 private val Context.dataStore: DataStore<Preferences> by preferencesDataStore(name = "senior_config")
 
 object PreferencesManager {
+    /** PIN del panel: el registro con sal (nunca el numero) y el estado del bloqueo. */
+    data class CaregiverPinState(
+        val record: String?,
+        val gate: String?,
+        /** Palabra secreta de la familia (registro con sal); null si no hay. */
+        val secretWord: String? = null,
+    )
+
     private object Keys {
         val AUTO_ANSWER = booleanPreferencesKey("auto_answer")
         val AUTO_ANSWER_RINGS = intPreferencesKey("auto_answer_rings")
         val EMERGENCY_CONTACTS = stringSetPreferencesKey("emergency_contacts")
         val FALL_SENSITIVITY = floatPreferencesKey("fall_sensitivity")
         val MODE_LEVEL = intPreferencesKey("mode_level") // 0-3
-        val CAREGIVER_PIN = stringPreferencesKey("caregiver_pin")
+        val CAREGIVER_PIN_RECORD = stringPreferencesKey("caregiver_pin_record")
+        val CAREGIVER_PIN_GATE = stringPreferencesKey("caregiver_pin_gate")
+        val SECRET_WORD_RECORD = stringPreferencesKey("secret_word_record")
+        /** Voz del ayudante encendida (por defecto si: es la ayuda que espera el mayor). */
+        val VOICE_ENABLED = booleanPreferencesKey("voice_enabled")
+        /** Clave de la v1.0.0, que guardaba el PIN en claro: solo se lee para migrarla. */
+        val LEGACY_CAREGIVER_PIN = stringPreferencesKey("caregiver_pin")
     }
 
     fun autoAnswer(context: Context): Flow<Boolean> =
@@ -30,12 +47,65 @@ object PreferencesManager {
     fun fallSensitivity(context: Context): Flow<Float> =
         context.dataStore.data.map { it[Keys.FALL_SENSITIVITY] ?: 15.0f }
 
-    fun caregiverPin(context: Context): Flow<String> =
-        context.dataStore.data.map { it[Keys.CAREGIVER_PIN] ?: "1234" }
+    /** Voz del ayudante: activada salvo que el mayor la haya apagado. */
+    fun voiceEnabled(context: Context): Flow<Boolean> =
+        context.dataStore.data.map { it[Keys.VOICE_ENABLED] ?: true }
 
+    suspend fun setVoiceEnabled(context: Context, enabled: Boolean) {
+        context.dataStore.edit { prefs -> prefs[Keys.VOICE_ENABLED] = enabled }
+    }
+
+    fun caregiverPinState(context: Context): Flow<CaregiverPinState> =
+        context.dataStore.data.map { prefs ->
+            CaregiverPinState(
+                record = prefs[Keys.CAREGIVER_PIN_RECORD],
+                gate = prefs[Keys.CAREGIVER_PIN_GATE],
+                secretWord = prefs[Keys.SECRET_WORD_RECORD],
+            )
+        }
+
+    /**
+     * Guarda la palabra secreta como hash con sal. Devuelve false si la palabra no vale (ver
+     * [SecretWordPolicy.problem]) y entonces no se toca lo que hubiera guardado.
+     */
+    suspend fun setSecretWord(context: Context, word: String): Boolean {
+        val record = SecretWordPolicy.newRecord(word) ?: return false
+        context.dataStore.edit { prefs -> prefs[Keys.SECRET_WORD_RECORD] = record }
+        return true
+    }
+
+    suspend fun clearSecretWord(context: Context) {
+        context.dataStore.edit { prefs -> prefs.remove(Keys.SECRET_WORD_RECORD) }
+    }
+
+    /** Guarda el PIN como hash con sal (PBKDF2) y deja el bloqueo limpio. */
     suspend fun setCaregiverPin(context: Context, pin: String) {
+        val record = PinPolicy.newPinRecord(pin) ?: return
         context.dataStore.edit { prefs ->
-            prefs[Keys.CAREGIVER_PIN] = pin
+            prefs[Keys.CAREGIVER_PIN_RECORD] = record
+            prefs[Keys.CAREGIVER_PIN_GATE] = PinGate().encode()
+            prefs.remove(Keys.LEGACY_CAREGIVER_PIN)
+        }
+    }
+
+    suspend fun setCaregiverPinGate(context: Context, gate: PinGate) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.CAREGIVER_PIN_GATE] = gate.encode()
+        }
+    }
+
+    /**
+     * Migra el PIN en claro de la v1.0.0: si es aceptable se guarda su hash y en cualquier caso se
+     * borra el texto plano. Un PIN debil (como el 1234 de fabrica) no se migra: la familia tiene
+     * que crear uno nuevo.
+     */
+    suspend fun migrateCaregiverPin(context: Context) {
+        context.dataStore.edit { prefs ->
+            val legacy = prefs[Keys.LEGACY_CAREGIVER_PIN]
+            if (legacy != null && prefs[Keys.CAREGIVER_PIN_RECORD] == null && PinPolicy.pinProblem(legacy) == null) {
+                PinPolicy.newPinRecord(legacy)?.let { prefs[Keys.CAREGIVER_PIN_RECORD] = it }
+            }
+            prefs.remove(Keys.LEGACY_CAREGIVER_PIN)
         }
     }
 
@@ -47,8 +117,10 @@ object PreferencesManager {
                 Keys.EMERGENCY_CONTACTS -> prefs[Keys.EMERGENCY_CONTACTS] = value as Set<String>
                 Keys.FALL_SENSITIVITY -> prefs[Keys.FALL_SENSITIVITY] = value as Float
                 Keys.MODE_LEVEL -> prefs[Keys.MODE_LEVEL] = value as Int
-                Keys.CAREGIVER_PIN -> prefs[Keys.CAREGIVER_PIN] = value as String
+                Keys.VOICE_ENABLED -> prefs[Keys.VOICE_ENABLED] = value as Boolean
+                Keys.CAREGIVER_PIN_RECORD -> prefs[Keys.CAREGIVER_PIN_RECORD] = value as String
             }
         }
     }
 }
+

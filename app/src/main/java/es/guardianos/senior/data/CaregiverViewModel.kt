@@ -3,6 +3,7 @@ package es.guardianos.senior.data
 import android.app.Application
 import androidx.lifecycle.AndroidViewModel
 import androidx.lifecycle.viewModelScope
+import es.guardianos.senior.service.MemoryReminderWorker
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
@@ -34,24 +35,27 @@ class CaregiverViewModel(application: Application) : AndroidViewModel(applicatio
     ) {
         if (content.isBlank()) return
         viewModelScope.launch {
-            reminderDao.insert(
-                ReminderEntity(
-                    id = UUID.randomUUID().toString(),
-                    type = type,
-                    content = content.trim(),
-                    hour = hour.coerceIn(0, 23),
-                    minute = minute.coerceIn(0, 59),
-                    daysOfWeek = daysOfWeek,
-                    recurring = true,
-                    requiresConfirmation = requiresConfirmation,
-                )
+            val reminder = ReminderEntity(
+                id = UUID.randomUUID().toString(),
+                type = type,
+                content = content.trim(),
+                hour = hour.coerceIn(0, 23),
+                minute = minute.coerceIn(0, 59),
+                daysOfWeek = daysOfWeek,
+                recurring = true,
+                requiresConfirmation = requiresConfirmation,
             )
+            reminderDao.insert(reminder)
+            // Sin esto el aviso solo salia en el chequeo de cada 15 minutos.
+            MemoryReminderWorker.scheduleExact(getApplication<Application>(), reminder)
         }
     }
 
     fun deleteReminder(id: String) {
         viewModelScope.launch {
+            val existing = reminderDao.getById(id)
             reminderDao.deleteById(id)
+            existing?.let { MemoryReminderWorker.cancel(getApplication<Application>(), it) }
         }
     }
 
@@ -67,19 +71,19 @@ class CaregiverViewModel(application: Application) : AndroidViewModel(applicatio
     ) {
         if (id.isBlank() || content.isBlank()) return
         viewModelScope.launch {
-            reminderDao.insert(
-                ReminderEntity(
-                    id = id,
-                    type = type,
-                    content = content.trim(),
-                    hour = hour.coerceIn(0, 23),
-                    minute = minute.coerceIn(0, 59),
-                    daysOfWeek = daysOfWeek,
-                    recurring = true,
-                    requiresConfirmation = requiresConfirmation,
-                    missedCount = previousMissedCount,
-                )
+            val reminder = ReminderEntity(
+                id = id,
+                type = type,
+                content = content.trim(),
+                hour = hour.coerceIn(0, 23),
+                minute = minute.coerceIn(0, 59),
+                daysOfWeek = daysOfWeek,
+                recurring = true,
+                requiresConfirmation = requiresConfirmation,
+                missedCount = previousMissedCount,
             )
+            reminderDao.insert(reminder)
+            MemoryReminderWorker.scheduleExact(getApplication<Application>(), reminder)
         }
     }
 

@@ -1,6 +1,7 @@
 package es.guardianos.senior.ui
 
 import android.Manifest
+import android.app.Activity
 import android.content.pm.PackageManager
 import android.os.Build
 import android.os.Bundle
@@ -8,6 +9,7 @@ import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -17,6 +19,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -24,12 +27,15 @@ import androidx.compose.material3.Checkbox
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateListOf
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -45,9 +51,10 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import es.guardianos.senior.data.CaregiverPinManager
 import es.guardianos.senior.data.CaregiverViewModel
-import es.guardianos.senior.data.PreferencesManager
 import es.guardianos.senior.data.ReminderType
+import es.guardianos.senior.ui.components.SeniorTabPill
 import es.guardianos.senior.ui.theme.GuardianOSSeniorTheme
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.text.KeyboardOptions
@@ -70,45 +77,13 @@ private fun CaregiverSettingsRoute(vm: CaregiverViewModel = viewModel()) {
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
 
-    val pin by PreferencesManager.caregiverPin(context).collectAsStateWithLifecycle(initialValue = "1234")
-    var inputPin by remember { mutableStateOf("") }
     var unlocked by remember { mutableStateOf(false) }
-    var pinError by remember { mutableStateOf(false) }
     var newPin by remember { mutableStateOf("") }
+    var newPinMessage by remember { mutableStateOf<String?>(null) }
+    var newPinSaved by remember { mutableStateOf(false) }
 
     if (!unlocked) {
-        Column(
-            modifier = Modifier
-                .fillMaxSize()
-                .padding(24.dp),
-            verticalArrangement = Arrangement.Center,
-            horizontalAlignment = Alignment.CenterHorizontally
-        ) {
-            Text("MODO CUIDADOR", style = MaterialTheme.typography.headlineMedium)
-            Spacer(modifier = Modifier.height(20.dp))
-            OutlinedTextField(
-                value = inputPin,
-                onValueChange = { inputPin = it.take(6) },
-                label = { Text("PIN") },
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                singleLine = true
-            )
-            if (pinError) {
-                Spacer(modifier = Modifier.height(8.dp))
-                Text("PIN incorrecto", color = MaterialTheme.colorScheme.error)
-            }
-            Spacer(modifier = Modifier.height(14.dp))
-            Button(onClick = {
-                if (inputPin == pin) {
-                    unlocked = true
-                    pinError = false
-                } else {
-                    pinError = true
-                }
-            }) {
-                Text("ENTRAR")
-            }
-        }
+        CaregiverPinGate(onUnlocked = { unlocked = true })
         return
     }
 
@@ -133,6 +108,16 @@ private fun CaregiverSettingsRoute(vm: CaregiverViewModel = viewModel()) {
     var shoppingQty by remember { mutableStateOf("") }
     var guidedMode by remember { mutableStateOf(true) }
 
+    // Palabra secreta: alternativa al PIN para entrar en este panel.
+    var secretWord by remember { mutableStateOf("") }
+    var secretWordMessage by remember { mutableStateOf<String?>(null) }
+    var secretWordSaved by remember { mutableStateOf(false) }
+    var hasSecretWord by remember { mutableStateOf(false) }
+
+    LaunchedEffect(Unit) {
+        hasSecretWord = CaregiverPinManager.status(context).hasSecretWord
+    }
+
     val requestSmsPermission = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { }
@@ -154,6 +139,9 @@ private fun CaregiverSettingsRoute(vm: CaregiverViewModel = viewModel()) {
         true
     }
 
+    var selectedTab by remember { mutableIntStateOf(0) }
+    val caregiverTabs = listOf("Hoy", "Ajustes", "Avisos", "Familia", "Compra")
+
     val pendingShoppingCount = shopping.count { !it.bought }
     val secureReadinessScore = listOf(smsGranted, notificationsGranted).count { it } / 2f
 
@@ -164,17 +152,45 @@ private fun CaregiverSettingsRoute(vm: CaregiverViewModel = viewModel()) {
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
         item {
-            Text("Panel de cuidador", style = MaterialTheme.typography.headlineMedium)
-            Spacer(modifier = Modifier.height(8.dp))
-            Text(
-                "Resumen rapido del estado diario",
-                style = MaterialTheme.typography.bodyLarge,
-                color = MaterialTheme.colorScheme.secondary
-            )
-            Spacer(modifier = Modifier.height(8.dp))
-            HorizontalDivider()
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text("Panel de cuidador", style = MaterialTheme.typography.headlineMedium)
+                    Text(
+                        "Toca una pestana para ver cada bloque",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f)
+                    )
+                }
+                SeniorTabPill(
+                    label = "Salir",
+                    selected = false,
+                    onClick = { (context as? Activity)?.finish() }
+                )
+            }
         }
 
+        item {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .horizontalScroll(rememberScrollState()),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                caregiverTabs.forEachIndexed { index, title ->
+                    SeniorTabPill(
+                        label = title,
+                        selected = selectedTab == index,
+                        onClick = { selectedTab = index }
+                    )
+                }
+            }
+        }
+
+        if (selectedTab == 0) {
         item {
             Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 StatsCard(
@@ -227,6 +243,9 @@ private fun CaregiverSettingsRoute(vm: CaregiverViewModel = viewModel()) {
             }
         }
 
+        }
+
+        if (selectedTab == 1) {
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -355,16 +374,30 @@ private fun CaregiverSettingsRoute(vm: CaregiverViewModel = viewModel()) {
                     SectionTitle("Cambiar PIN")
                     OutlinedTextField(
                         value = newPin,
-                        onValueChange = { newPin = it.take(6) },
-                        label = { Text("Nuevo PIN (4-6 digitos)") },
-                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        onValueChange = {
+                            newPin = it.filter { c -> c.isDigit() }.take(8)
+                            newPinMessage = null
+                            newPinSaved = false
+                        },
+                        label = { Text("Nuevo PIN (4-8 numeros)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.NumberPassword),
                         singleLine = true
                     )
+                    newPinMessage?.let { text ->
+                        Text(text, color = MaterialTheme.colorScheme.error, fontSize = 14.sp)
+                    }
+                    if (newPinSaved) {
+                        Text("PIN guardado. Usalo la proxima vez que entres.", color = Color(0xFF2E7D32), fontSize = 14.sp)
+                    }
                     SeniorActionButton(onClick = {
-                        if (newPin.length in 4..6) {
-                            scope.launch {
-                                PreferencesManager.setCaregiverPin(context, newPin)
-                                newPin = ""
+                        scope.launch {
+                            when (val result = CaregiverPinManager.create(context, newPin)) {
+                                is CaregiverPinManager.Result.Ok -> {
+                                    newPin = ""
+                                    newPinSaved = true
+                                }
+                                is CaregiverPinManager.Result.Weak -> newPinMessage = result.message
+                                else -> newPinMessage = "No se pudo guardar el PIN."
                             }
                         }
                     }) {
@@ -374,6 +407,89 @@ private fun CaregiverSettingsRoute(vm: CaregiverViewModel = viewModel()) {
             }
         }
 
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFFF5F0FF))
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SectionTitle("Palabra secreta")
+                    Text(
+                        if (hasSecretWord) {
+                            "Ya hay una palabra guardada. Puedes cambiarla o borrarla."
+                        } else {
+                            "Si algun dia no recuerdas el PIN, podras entrar escribiendo esta palabra. " +
+                                "Solo la debe saber la familia."
+                        },
+                        fontSize = 14.sp
+                    )
+                    OutlinedTextField(
+                        value = secretWord,
+                        onValueChange = {
+                            secretWord = it.take(24)
+                            secretWordMessage = null
+                            secretWordSaved = false
+                        },
+                        label = { Text("Palabra secreta (4-24 letras)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    secretWordMessage?.let { text ->
+                        Text(text, color = MaterialTheme.colorScheme.error, fontSize = 14.sp)
+                    }
+                    if (secretWordSaved) {
+                        Text(
+                            "Palabra guardada. Ya vale en la puerta del panel.",
+                            color = Color(0xFF2E7D32),
+                            fontSize = 14.sp
+                        )
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        SeniorActionButton(
+                            onClick = {
+                                scope.launch {
+                                    when (val result = CaregiverPinManager.setSecretWord(context, secretWord)) {
+                                        is CaregiverPinManager.Result.Ok -> {
+                                            secretWord = ""
+                                            secretWordMessage = null
+                                            secretWordSaved = true
+                                            hasSecretWord = true
+                                        }
+                                        is CaregiverPinManager.Result.Weak -> secretWordMessage = result.message
+                                        else -> secretWordMessage = "No se pudo guardar la palabra."
+                                    }
+                                }
+                            },
+                            modifier = Modifier.weight(1f),
+                        ) {
+                            Text("Guardar palabra")
+                        }
+                        if (hasSecretWord) {
+                            OutlinedButton(
+                                onClick = {
+                                    scope.launch {
+                                        CaregiverPinManager.clearSecretWord(context)
+                                        secretWord = ""
+                                        secretWordMessage = null
+                                        secretWordSaved = false
+                                        hasSecretWord = false
+                                    }
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .height(58.dp)
+                            ) {
+                                Text("Borrar palabra")
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        }
+
+        if (selectedTab == 2) {
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -549,6 +665,9 @@ private fun CaregiverSettingsRoute(vm: CaregiverViewModel = viewModel()) {
             }
         }
 
+        }
+
+        if (selectedTab == 3) {
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -595,6 +714,9 @@ private fun CaregiverSettingsRoute(vm: CaregiverViewModel = viewModel()) {
             }
         }
 
+        }
+
+        if (selectedTab == 4) {
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
@@ -641,6 +763,7 @@ private fun CaregiverSettingsRoute(vm: CaregiverViewModel = viewModel()) {
                     }
                 }
             }
+        }
         }
     }
 }

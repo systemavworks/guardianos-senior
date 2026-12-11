@@ -14,3 +14,4 @@ dependencyResolutionManagement {
 }
 rootProject.name = "GuardianOS Senior"
 include(":app")
+include(":core")

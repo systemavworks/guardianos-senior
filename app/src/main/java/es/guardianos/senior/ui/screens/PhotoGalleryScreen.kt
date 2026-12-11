@@ -1,5 +1,6 @@
 package es.guardianos.senior.ui.screens
 
+import android.app.Activity
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.compose.foundation.ExperimentalFoundationApi
@@ -19,6 +20,8 @@ import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.unit.dp
 import coil.compose.rememberAsyncImagePainter
+import es.guardianos.senior.ui.components.SeniorBackButton
+import es.guardianos.senior.ui.components.SeniorTabPill
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.io.File
@@ -40,14 +43,27 @@ fun PhotoGalleryScreen(photoUris: List<Uri>) {
 
     Column(modifier = Modifier.fillMaxSize().background(MaterialTheme.colorScheme.background)) {
         Row(
-            modifier = Modifier.fillMaxWidth().padding(16.dp),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            modifier = Modifier
+                .fillMaxWidth()
+                .statusBarsPadding()
+                .padding(horizontal = 14.dp, vertical = 12.dp),
+            horizontalArrangement = Arrangement.spacedBy(10.dp),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Text("FOTOS FAMILIA", style = MaterialTheme.typography.headlineMedium)
-            Button(onClick = { autoPlay = !autoPlay }) {
-                Text(if (autoPlay) "⏸️ PAUSAR" else "▶️ AUTO")
+            SeniorBackButton(onClick = { (context as? Activity)?.finish() })
+            Column(modifier = Modifier.weight(1f)) {
+                Text("FOTOS FAMILIA", style = MaterialTheme.typography.headlineSmall, maxLines = 1)
+                Text(
+                    text = "${pagerState.currentPage + 1} de ${photoUris.size}",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f)
+                )
             }
+            SeniorTabPill(
+                label = if (autoPlay) "PAUSAR" else "PASAR SOLAS",
+                selected = autoPlay,
+                onClick = { autoPlay = !autoPlay }
+            )
         }
 
         HorizontalPager(

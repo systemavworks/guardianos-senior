@@ -3,6 +3,17 @@
     <style name="Theme.GuardianOSSenior" parent="Theme.AppCompat.Light.NoActionBar">
         <item name="android:statusBarColor">@android:color/transparent</item>
         <item name="android:navigationBarColor">@android:color/transparent</item>
+        <!--
+            La app es un launcher para mayores: no hay barra de estado del sistema (el reloj y la
+            fecha los pinta la propia pantalla). Sin shortEdges, Android 11+ deja una banda negra
+            arriba para no tapar la camara frontal, y se veia fea.
+        -->
         <item name="android:windowFullscreen">true</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="android:enforceStatusBarContrast">false</item>
+        <item name="android:enforceNavigationBarContrast">false</item>
+        <item name="android:windowLightStatusBar">true</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:windowBackground">@color/senior_background</item>
     </style>
 </resources>

@@ -4,10 +4,72 @@ Todas las mejoras relevantes del proyecto se documentan aquí.
 
 ## [Unreleased]
 
+### Added
+- PREGUNTAR (`AskActivity` + `AskScreen`): diálogo por voz con el reconocedor del sistema (es-ES) y
+  respuestas habladas para hora, fecha, tiempo, noticias, avisos de hoy, ubicación, «llama a
+  \<nombre\>» y radio. Si no entiende la frase, lo dice en vez de inventar.
+- MÁS COSAS (`MoreActivity`) con EL TIEMPO, NOTICIAS, RADIO, AQUÍ ESTOY, LINTERNA y CÁMARA.
+- EL TIEMPO con MET Norway (sin clave) y tres días, con OÍR y reintento.
+- NOTICIAS con los RSS de El Mundo, ABC y Europa Press (fuentes mezcladas) y OÍR.
+- RADIO en segundo plano (`RadioService`, tipo mediaPlayback) con notificación para PARAR y foco de
+  audio; emisoras Cadena SER, LOS40 y Cadena Dial.
+- AQUÍ ESTOY con dirección grande y envío por SMS de la posición al familiar.
+- Linterna sin abrir la cámara (`Flashlight`).
+- Fuente Atkinson Hyperlegible Next (SIL OFL 1.1) en toda la app.
+- Lógica pura nueva en `core`: `VoiceCommands` (frases de PREGUNTAR) y `DailyForecast` /
+  `WeatherSymbols` (previsión), con 16 tests JVM.
+- Pantalla propia del ayudante (`HelperActivity` + `HelperScreen`): saluda, dice cuántos avisos
+  quedan hoy, permite confirmarlos con un botón grande, repetir la voz, consultar la hora y llamar
+  a la familia.
+- Preferencia de voz (`voice_enabled`) en DataStore: el mayor puede silenciar o recuperar la voz y
+  se recuerda la próxima vez que abre el ayudante.
+- Botón de emergencia con barra de progreso durante la pulsación larga (500 ms) para que se vea
+  cuándo va a contar el toque.
+- Botón "REPETIR EN VOZ ALTA" en la pantalla de confirmación de recordatorios.
+- Cámara con lupa propia (`CameraActivity` + `CameraScreen`, CameraX 1.4.0): ACERCAR y ALEJAR por
+  pasos hasta 5 aumentos, LUZ (linterna) cuando el móvil la tiene y vuelta a 1x, con la cámara
+  liberada al salir. Se abre desde MÁS COSAS solo si el móvil tiene cámara.
+- Palabra secreta de la familia (`SecretWordPolicy`): alternativa al PIN para entrar en el panel.
+  Se guarda con PBKDF2 y sal (nunca en claro), ignora mayúsculas, acentos y espacios de más, y
+  comparte intentos y bloqueo con el PIN. Se crea, cambia o borra en Ajustes → Palabra secreta.
+- `scripts/build.sh` para compilar con un JDK 21 completo y el SDK de `local.properties`, sin
+  depender de rutas en `/tmp`.
+- `docs/BUILD.md` con el entorno comprobado (JDK 21 Temurin y SDK 35) y los comandos de build y test.
+- 7 tests JVM nuevos de `SecretWordPolicy` (60 tests en `core` en total).
+
+### Changed
+- La Home añade las pastillas PREGUNTAR y MÁS COSAS y reduce el alto de las tarjetas para que
+  EMERGENCIA siga viéndose sin desplazar.
+- Las pantallas nuevas dibujan bajo el recorte de pantalla (`shortEdges` + `safeDrawing`): se acabó
+  la banda negra superior que dejaba Android 11+ con la cámara frontal.
+- El botón AYUDANTE ya no abre un recordatorio inventado: trabaja con los avisos reales de la base
+  de datos y respeta la confirmación del día.
+- Las reglas de "qué toca hoy" (día activo, confirmación, siguiente aviso) se comparten entre la
+  Home y el ayudante desde `ui/scenes/HomeContext.kt`.
+- La pantalla de confirmación usa los componentes senior (botones grandes con press guard), la
+  cuenta atrás se tiñe de rojo en los últimos 30 segundos y el contenido se puede desplazar.
+- Se retira de la Home el texto técnico "Mantén pulsado el título para ajustes de mantenimiento";
+  el acceso de mantenimiento sigue disponible con la pulsación larga en el título.
+- Los textos de la emergencia describen lo que hace el servicio ("vigilancia activa"), sin prometer
+  avisos que no se envían.
+- Los paquetes `openjdk-21` de Debian/Ubuntu son solo JRE (sin `javac` ni `jlink`): el build usa
+  `~/jdk21` (o `GUARDIANOS_JDK`) y avisa con un mensaje claro si no encuentra un JDK completo.
+
+### Fixed
+- La radio mataba la app con `ForegroundServiceDidNotStartInTimeException`: el servicio se apagaba
+  al arrancar (estado inicial "parado") antes de llamar a `startForeground`. Ahora hay estado `Idle`
+  explícito y el servicio solo se apaga cuando había radio puesta.
+- La voz del ayudante se pierde al abrir la pantalla por primera vez: ahora la frase queda en cola
+  hasta que el motor TTS termina de cargar.
+- `CompanionSpeaker.speak` admite silencio, corte de locución y repetición (`flush`).
+- Textos cortados en botones ("ACTUALIZAR" → "OTRA VEZ", "MÁS COSAS", "DÓNDE ESTOY") y pies de
+  tarjeta recortados en radio y linterna.
+
 ### Planned
 - Endurecimiento de migraciones Room sin pérdida de datos.
 - Revisión de APIs deprecadas (SMS y audio routing).
 - Mejora de resiliencia en flujos de permisos denegados.
+- FSM cerrada para el diálogo por voz del ayudante (reconocimiento, no solo síntesis).
 
 ## [1.0.0] - 2026-05-01
 

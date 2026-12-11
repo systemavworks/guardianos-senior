@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Azul del marco del logo GuardianOS Senior -->
+    <color name="ic_launcher_background">#FF216FC4</color>
+    <!-- Mismo crema que SeniorPalette.Background: evita el flash blanco al abrir la app -->
+    <color name="senior_background">#FFFFFBF4</color>
+</resources>
