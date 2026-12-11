@@ -16,9 +16,10 @@ scripts/build.sh :app:assembleDebug
 
 Build y tests validados el 11 de diciembre de 2026:
 
-- `:app:assembleDebug` → APK de ~13 MB (`app/build/outputs/apk/debug/app-debug.apk`).
-- `:app:testDebugUnitTest` → 8 tests, 0 fallos.
-- `:core:test` → 60 tests en 7 clases, 0 fallos (incluye voz, previsión, PIN y palabra secreta).
+- `:app:assembleDebug` → APK de ~13,8 MB (`app/build/outputs/apk/debug/app-debug.apk`).
+- `:app:testDebugUnitTest` → 13 tests, 0 fallos.
+- `:core:test` → 67 tests en 8 clases, 0 fallos (incluye voz, contactos, previsión, PIN y palabra
+  secreta).
 
 Entorno de compilación comprobado (detalle en [docs/BUILD.md](docs/BUILD.md)): JDK 21 Temurin
 completo en `~/jdk21` y Android SDK 35 en `~/Android/Sdk`.
@@ -32,9 +33,9 @@ PREGUNTAR (diálogo de micrófono y estado "te escucho").
 
 Pantalla principal senior con accesos grandes:
 
-- PREGUNTAR (voz: hora, fecha, tiempo, noticias, avisos, «llama a…», radio)
+- PREGUNTAR (voz: hora, fecha, tiempo, noticias, avisos, «llama a…» o «llama a mi hija», radio)
 - MÁS COSAS (tiempo, noticias, radio, dónde estoy, cámara con lupa y linterna)
-- LLAMAR
+- LLAMAR (hija, hijo, cuidador, médico, vecino, 112 y marcador libre)
 - FOTOS
 - WHATSAPP
 - AYUDANTE
@@ -42,9 +43,18 @@ Pantalla principal senior con accesos grandes:
 
 Acceso de mantenimiento (cuidador/configuración): pulsación larga sobre el título de la Home.
 
-El AYUDANTE tiene pantalla propia: saluda, resume los avisos reales del día en voz alta, deja
-confirmarlos con un botón grande, repite la voz cuando hace falta y ofrece llamar a la familia. La
-voz se puede silenciar y la elección se recuerda.
+El AYUDANTE tiene pantalla propia: saluda, enseña **todo el plan del día ordenado por horas** (hecho
+y pendiente), lo resume en voz alta, deja confirmarlo con un botón grande, repite la voz cuando hace
+falta, explica para qué sirve EMERGENCIA y ofrece llamar a la familia o añadir/cambiar avisos (esa
+gestión entra con el PIN o la palabra secreta de la familia).
+
+### ¿Para qué sirve EMERGENCIA?
+
+El botón rojo no llama solo: **activa la vigilancia de caídas**. Al mantenerlo pulsado (500 ms con
+barra de progreso) arranca `FallDetectionService`, que escucha el acelerómetro. Si nota un golpe,
+avisa en voz alta, deja 10 segundos para arrepentirse (botón PARAR en la notificación fija) y, si no
+se cancela, abre el 112. Un segundo toque lo apaga. Para una urgencia inmediata está el 112 de la
+pantalla LLAMAR, que abre el marcador con el número puesto.
 
 Las pantallas nuevas siguen las mismas reglas que la Home: letra grande (Atkinson Hyperlegible Next),
 botones de 96 dp o más con press guard, texto que explica lo que va a pasar y un VOLVER siempre
@@ -56,13 +66,13 @@ en vez de dejar la pantalla vacía.
 | Función de AbueloOS | Estado en GuardianOS Senior |
 | --- | --- |
 | Botones gigantes con press guard | Sí (`SeniorTapSurface`, 90 ms) |
-| Caras/nombres de la familia para llamar | Sí (cuidador principal de Room) |
+| Caras/nombres de la familia para llamar | Sí (`CallActivity`: hija/hijo/cuidador/médico/vecino, principal, 112 y marcador) |
 | PREGUNTAR por voz (hora, tiempo, noticias, llamar) | Sí (`AskActivity`, reconocedor del sistema + TTS) |
 | Avisos de medicinas en voz alta | Sí (recordatorios + TTS) |
 | Radio | Sí (`RadioService` en primer plano con PARAR) |
-| El tiempo | Sí (MET Norway, sin clave) |
-| Noticias | Sí (RSS de El Mundo, ABC y Europa Press) |
-| ¿Dónde estoy? | Sí (última posición + Geocoder) y aviso por SMS |
+| El tiempo | Sí (MET Norway, sin clave; ciudad configurable en el panel) |
+| Noticias | Sí (RSS de El Mundo, ABC y Europa Press + titulares de tu zona) |
+| ¿Dónde estoy? | Sí (posición GPS de ahora, último dato si no hay GPS) y aviso por SMS |
 | Linterna | Sí (`Flashlight`, sin abrir la cámara) |
 | Cámara con lupa | Sí (`CameraActivity` + `CameraScreen`: 1x a 5x y linterna) |
 | Silencio automático (misa/médico) | Pendiente |
@@ -76,14 +86,19 @@ en vez de dejar la pantalla vacía.
 
 - Launcher simplificado con botones de gran tamaño.
 - PREGUNTAR (`AskActivity`): reconocimiento de voz del sistema (es-ES) con respuestas habladas para
-  hora, fecha, tiempo, noticias, avisos de hoy, ubicación y «llama a <nombre>». Si no entiende, lo
-  dice; nunca se inventa una respuesta.
-- EL TIEMPO (`WeatherActivity`): temperatura actual y tres días (MET Norway), con OÍR y reintento.
-- NOTICIAS (`NewsActivity`): titulares de El Mundo, ABC y Europa Press mezclados, con OÍR.
+  hora, fecha, tiempo, noticias, avisos de hoy, ubicación y «llama a <nombre>» o «llama a mi hija»
+  (por el papel del contacto). Si no entiende, lo dice; nunca se inventa una respuesta.
+- LLAMAR (`CallActivity`): agenda de casa con el papel delante (hija, hijo, cuidador, médico, vecino,
+  otros), cuidador principal primero, 112 y marcador libre. Nada se marca solo: se abre el marcador.
+- EL TIEMPO (`WeatherActivity`): temperatura actual y tres días (MET Norway), con OÍR y reintento. La
+  ciudad puede fijarla la familia en el panel; si no, se usa el GPS.
+- NOTICIAS (`NewsActivity`): primero los titulares de tu zona (si hay ciudad configurada) y luego El
+  Mundo, ABC y Europa Press mezclados, con OÍR.
 - RADIO (`RadioActivity` + `RadioService`): Cadena SER, LOS40 y Cadena Dial; sigue sonando al salir y
   la notificación permite PARAR.
-- AQUÍ ESTOY (`WhereAmIActivity`): dirección grande, OÍR y envío de la posición a la familia por SMS
-  (el mayor ve el mensaje antes de enviarlo).
+- AQUÍ ESTOY (`WhereAmIActivity`): pide la posición de ahora (GPS con 12 s de margen; si no llega, la
+  última conocida y lo dice), dirección grande, OÍR y envío de la posición a la familia por SMS
+  (el mayor ve el mensaje antes de enviarlo). Si el GPS está apagado, ofrece activarlo.
 - Linterna desde MÁS COSAS, sin abrir la cámara.
 - Cámara con lupa (`CameraActivity` + `CameraScreen`, CameraX): vista en directo con ACERCAR y
   ALEJAR por pasos hasta 5 aumentos, vuelta a 1x, LUZ cuando el móvil tiene linterna y la cámara
@@ -94,11 +109,13 @@ en vez de dejar la pantalla vacía.
 - Ayudante con pantalla propia (`HelperActivity` + `HelperScreen`) y voz (TTS) silenciable.
 - Confirmación de recordatorios (`ReminderPromptActivity`) con cuenta atrás, snooze y repetición en
   voz alta.
-- Emergencia/detección de caídas (`FallDetectionService`).
+- Emergencia/detección de caídas (`FallDetectionService`) con aviso hablado y PARAR desde la
+  notificación antes de llamar al 112.
 
 ### Asistencia cognitiva
 
 - Recordatorios recurrentes por hora y día (`ReminderEntity.daysOfWeek`).
+- Citas de un solo día (`ReminderEntity.onDate`): se crean con una fecha concreta y no se repiten.
 - Confirmación de tarea y opción de posponer (snooze).
 - Escalado por recordatorio no confirmado (SMS al cuidador) si corresponde.
 - Reorientación temporal y recordatorio diario de compra.
@@ -108,8 +125,12 @@ en vez de dejar la pantalla vacía.
 - Panel interno protegido por PIN (`CaregiverSettingsActivity`).
 - Palabra secreta de la familia como alternativa al PIN (crear, cambiar o borrar): si el cuidador no
   recuerda los números, entra escribiéndola. Comparte intentos y bloqueo con el PIN.
-- Gestión de recordatorios (alta, edición, eliminación).
-- Gestión de cuidadores (incluyendo cuidador principal).
+- Gestión de recordatorios (alta, edición, eliminación) con los seis tipos: medicación, comida, cita,
+  higiene, orientación y seguridad, y fecha única para citas.
+- Gestión de cuidadores con su papel (hija, hijo, cuidador, médico, vecino, otro), cuidador principal
+  y borrado. El papel es lo que ve el mayor en LLAMAR.
+- Ciudad del tiempo y de las noticias locales (se busca por nombre y se guarda con coordenadas), o
+  vuelta al GPS del móvil.
 - Lista de compra (pendiente/comprado).
 - Solicitud guiada de permisos críticos (SMS y notificaciones).
 
@@ -123,9 +144,10 @@ app/src/main/java/es/guardianos/senior/
     ui/           Activities Compose
     ui/components/ Botones senior, press guard, andamio de pantalla y voz bajo demanda
     ui/scenes/    Home principal y reglas de "qué toca hoy" (HomeContext)
-    ui/screens/   Inbox, galería, ayudante, tiempo, noticias, radio, ubicación, cámara y PREGUNTAR
+    ui/screens/   Inbox, galería, ayudante, llamar, tiempo, noticias, radio, ubicación, cámara y PREGUNTAR
     ui/theme/     Tema Compose + Atkinson Hyperlegible Next
 core/src/main/kotlin/es/guardianos/senior/core/
+    contacts/     Orden y papeles de la pantalla LLAMAR (hija, médico, vecino...)
     home/         Orden de botones del launcher
     security/     PIN (hash + bloqueo) y palabra secreta (hash + sal)
     voice/        Interpretación de frases de PREGUNTAR (reglas, sin red)
@@ -134,8 +156,10 @@ core/src/main/kotlin/es/guardianos/senior/core/
 
 Persistencia local:
 
-- Room (`SeniorDatabase`) para recordatorios, mensajes, cuidadores, auditoría y compra.
-- DataStore (`PreferencesManager`) para configuración rápida y PIN.
+- Room (`SeniorDatabase`, versión 3) para recordatorios, mensajes, cuidadores, auditoría y compra.
+  La migración 2 → 3 añade `caregivers.relation` y `reminders.onDate` con `ALTER TABLE` (sin borrar
+  los datos de la familia).
+- DataStore (`PreferencesManager`) para configuración rápida, PIN y ciudad del tiempo.
 
 ## Stack técnico
 
@@ -208,8 +232,12 @@ ubicación se probaron aceptando el diálogo del sistema (que es el flujo real d
 - El flujo WhatsApp seguro está orientado a bandeja local simplificada; no hay envío de mensajes desde esa pantalla.
 - La radio usa los enlaces públicos de StreamTheWorld de Cadena SER, LOS40 y Cadena Dial; si una
   emisora cambia de URL, la app muestra "no se ha podido poner" y el resto sigue funcionando.
-- El tiempo se pide a MET Norway (`api.met.no`) con la posición aproximada; las noticias, a los RSS
-  de El Mundo, ABC y Europa Press. Solo se envían esos datos, no analítica.
+- El tiempo se pide a MET Norway (`api.met.no`) con la posición aproximada (o la ciudad fijada por la
+  familia); las noticias, a los RSS de El Mundo, ABC y Europa Press y, si hay ciudad, a una búsqueda
+  de Google News (`news.google.com/rss/search`) para los titulares de la zona. Solo se envían esos
+  datos, no analítica.
+- LLAMAR no marca nunca sola: abre el marcador del móvil con el número puesto (también el 112), para
+  que el mayor confirme la llamada.
 - La letra Atkinson Hyperlegible Next viene del proyecto AbueloOS con licencia SIL OFL 1.1; el texto
   completo está en `app/src/main/res/raw/ofl_atkinson_hyperlegible_next.txt`.
 - La app no envía la ubicación a nadie por su cuenta: AQUÍ ESTOY rellena un SMS que el mayor revisa y
@@ -227,6 +255,15 @@ ubicación se probaron aceptando el diálogo del sistema (que es el flujo real d
   en esta iteración.
 - Cámara con lupa y linterna dentro de la cámara: completada en esta iteración.
 - Palabra secreta del cuidador como alternativa al PIN: completada en esta iteración.
+- LLAMAR con contactos por papel (hija, hijo, cuidador, médico, vecino), 112 y marcador, y voz que
+  entiende «llama a mi hija»: completado en esta iteración.
+- Ciudad del tiempo configurable por la familia y noticias de la zona: completado en esta iteración.
+- AQUÍ ESTOY con posición GPS de ahora (no solo la última guardada) y aviso honesto si el GPS está
+  apagado: completado en esta iteración.
+- Plan del día ordenado por horas en el AYUDANTE, con citas de un solo día y edición desde el propio
+  AYUDANTE (con PIN): completado en esta iteración.
+- EMERGENCIA explicada en la app y en la documentación, con PARAR en la notificación del 112:
+  completado en esta iteración.
 - Entorno de compilación estable (JDK 21 completo y SDK fuera de `/tmp`) con `scripts/build.sh`,
   documentado en [docs/BUILD.md](docs/BUILD.md): completado en esta iteración.
 - Silencio automático programado (misa, médico): pendiente.

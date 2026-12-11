@@ -25,14 +25,19 @@ Componentes relevantes:
   enseña un botón verde en vez de marcar sola (evita llamadas por una frase mal oída).
 - MoreActivity + MoreScreen: tiempo, noticias, radio, ubicación, linterna y cámara con lupa. La tarjeta
   CÁMARA solo aparece si `PackageManager.FEATURE_CAMERA_ANY` está disponible.
+- CallActivity + CallScreen: LLAMAR. Ordena los contactos por papel (`core/contacts`), con el
+  cuidador principal primero, 112 siempre visible y marcador libre. Solo abre el marcador: nunca
+  marca sola.
 - CameraActivity + CameraScreen (CameraX `Preview`): lupa de 1x a 5x con ACERCAR/ALEJAR, vuelta a 1x
   y LUZ si hay linterna. Pide `CAMERA` en la propia pantalla, no captura ni guarda nada y libera la
   cámara al salir (`DisposableEffect`).
 - WeatherActivity/NewsActivity/RadioActivity/WhereAmIActivity con sus screens: una idea por pantalla,
-  texto grande, OÍR y estados honestos de error/permiso.
+  texto grande, OÍR y estados honestos de error/permiso. EL TIEMPO y NOTICIAS usan la ciudad que fija
+  la familia (y si no hay, el GPS); AQUÍ ESTOY pide una posición de ahora.
 - SeniorScreenScaffold (ui/components): cabecera común (VOLVER + título) con padding `safeDrawing`.
-- HelperActivity + HelperScreen: ayudante conversacional local. Resume los avisos reales del día,
-  permite confirmarlos, repetir la voz, consultar la hora y llamar a la familia. La preferencia de
+- HelperActivity + HelperScreen: ayudante conversacional local. Enseña el plan completo del día
+  ordenado por horas (hecho y pendiente), permite confirmarlo, repetir la voz, consultar la hora,
+  abrir LLAMAR o el panel de avisos (con PIN) y explica para qué sirve EMERGENCIA. La preferencia de
   voz (`voice_enabled`) se guarda en DataStore.
 - PhotoGalleryActivity + PhotoGalleryScreen: galería interna.
 - SafeInboxActivity + SafeInboxScreen: bandeja simplificada de mensajes.
@@ -52,9 +57,11 @@ Responsabilidades:
 - Escalado a cuidador en eventos críticos.
 
 Componentes relevantes:
-- MemoryReminderWorker: ciclo periódico de recordatorios y digest de compra.
+- MemoryReminderWorker: ciclo periódico de recordatorios y digest de compra; programa alarmas exactas
+  para avisos recurrentes y para citas de un solo día (`onDate`).
 - ReminderCoordinator: coordinación de confirmación, snooze y escalado.
-- FallDetectionService: servicio foreground de detección de impacto.
+- FallDetectionService: servicio foreground de detección de impacto; avisa en voz alta, ofrece PARAR
+  en la notificación fija y, tras 10 segundos sin cancelar, abre el 112.
 - LoudNotificationHelper: canal/alertas críticas.
 - CompanionSpeaker: voz TTS local.
 - CaregiverNotifier: envío SMS de aviso.
@@ -62,7 +69,8 @@ Componentes relevantes:
 - RadioPlayer / RadioService: reproducción con foco de audio y servicio foreground `mediaPlayback`;
   el estado inicial es `Idle` para no cerrar el servicio antes de `startForeground`.
 - Flashlight: linterna con CameraManager, sin abrir la cámara.
-- PlaceLocator: última posición conocida + Geocoder para "¿dónde estoy?".
+- PlaceLocator: posición de ahora (GPS/red con 12 s de espera) y, si no llega, última conocida;
+  Geocoder para la dirección. Expone `fresh` y el margen para no mentir al mayor.
 
 ### 2.3 Data Layer
 
@@ -74,11 +82,18 @@ Responsabilidades:
 
 Componentes relevantes:
 - SeniorDatabase (Room) + DAOs.
-- Entidades: ReminderEntity, MessageEntity, CaregiverEntity, ShoppingItemEntity, AuditLogEntity.
-- PreferencesManager (DataStore): preferencias, PIN y palabra secreta (ambos como hash con sal).
+- Entidades: ReminderEntity (con `onDate` para citas de un solo día), MessageEntity,
+  CaregiverEntity (con `relation` para LLAMAR), ShoppingItemEntity, AuditLogEntity.
+- Migración 2 → 3 con `ALTER TABLE` (papel del contacto y fecha única); `fallbackToDestructiveMigration`
+  queda solo como red de seguridad para bases antiguas o rotas.
+- PreferencesManager (DataStore): preferencias, PIN y palabra secreta (ambos como hash con sal) y la
+  ciudad elegida para el tiempo (`WeatherPlace`).
 - ViewModels: MessageViewModel, CaregiverViewModel.
-- WeatherClient: MET Norway (`api.met.no`) con User-Agent propio; agrupa días con `DailyForecast`.
-- NewsClient: RSS de El Mundo, ABC y Europa Press; mezcla fuentes y tolera fallos parciales.
+- WeatherClient: MET Norway (`api.met.no`) con User-Agent propio; agrupa días con `DailyForecast` y
+  usa la ciudad configurada (o la última posición del móvil) sin tocar el GPS si hay ciudad.
+- PlaceSearch: nombre de ciudad → coordenadas con el Geocoder del móvil (panel de la familia).
+- NewsClient: RSS de El Mundo, ABC y Europa Press; si hay ciudad, añade delante los titulares de la
+  zona (Google News por búsqueda) y tolera fallos parciales.
 - RadioStations: lista corta de emisoras con enlaces comprobados.
 
 ### 2.4 Integration Layer
@@ -98,11 +113,15 @@ Componentes relevantes:
 1. MainActivity inicia HomeScreen.
 2. HomeScreen ofrece accesos rápidos grandes (con press guard de 90 ms; la emergencia pide 500 ms
    y muestra una barra de progreso mientras se mantiene el dedo).
-3. AYUDANTE abre HelperActivity: saluda, dice el siguiente aviso y deja confirmarlo con un toque
-   largo. Si el mayor silencia la voz, la elección se recuerda para la próxima vez.
-4. Recordatorios programados se ejecutan por WorkManager y AlarmManager; ReminderPromptActivity
+3. LLAMAR abre CallActivity: contactos por papel (hija, hijo, cuidador, médico, vecino), 112 y
+   marcador libre. Siempre se abre el marcador, nunca se marca sola.
+4. AYUDANTE abre HelperActivity: enseña el plan del día ordenado por horas, lo resume en voz alta y
+   deja confirmarlo con un toque largo. Si el mayor silencia la voz, la elección se recuerda.
+5. Recordatorios programados se ejecutan por WorkManager y AlarmManager; ReminderPromptActivity
    permite confirmar, posponer o repetir el aviso en voz alta.
-5. Si no hay confirmación, se incrementa missedCount y puede escalar por SMS.
+6. Si no hay confirmación, se incrementa missedCount y puede escalar por SMS.
+7. EMERGENCIA (pulsación mantenida) activa la vigilancia de caídas; si hay golpe, avisa, espera 10 s
+   con opción de PARAR y después abre el 112.
 
 ## 4. Navegación y entradas
 
@@ -112,11 +131,14 @@ Componentes relevantes:
 
 ## 5. Persistencia y consistencia
 
-- Room centraliza datos asistenciales críticos.
-- DataStore guarda configuración operativa ligera.
-- Estrategia actual de migración: fallbackToDestructiveMigration.
-
-Nota: fallbackToDestructiveMigration simplifica desarrollo, pero implica pérdida de datos ante cambios de esquema.
+- Room centraliza datos asistenciales críticos (versión 3 del esquema).
+- DataStore guarda configuración operativa ligera (incluida la ciudad del tiempo).
+- Migración 2 → 3 explícita: añade `caregivers.relation` y `reminders.onDate` con `ALTER TABLE`, sin
+  destruir recordatorios ni contactos.
+- `fallbackToDestructiveMigration` se mantiene solo como red de seguridad para bases antiguas o rotas;
+  cualquier cambio de esquema nuevo debe traer su `Migration`.
+- El plan de ejemplo de `SeniorCareManager` solo se siembra cuando la base está vacía (primera
+  instalación), para no resucitar contactos borrados por la familia.
 
 ## 6. Seguridad y privacidad
 
@@ -146,6 +168,7 @@ Nota: fallbackToDestructiveMigration simplifica desarrollo, pero implica pérdid
 
 ## 9. Deuda técnica identificada
 
-- Revisar migraciones Room para evitar borrado en upgrades.
-- Reducir APIs deprecadas en notificaciones y SMS.
+- Nuevos cambios de esquema Room deben traer `Migration` explícita (la 2 → 3 ya está resuelta).
+- Reducir APIs deprecadas en notificaciones, SMS, Geocoder síncrono y audio routing.
 - Consolidar aún más la navegación hacia un único patrón (si aplica).
+- Tests de instrumentación para LLAMAR, PREGUNTAR, radio y cámara (arranque/parada).

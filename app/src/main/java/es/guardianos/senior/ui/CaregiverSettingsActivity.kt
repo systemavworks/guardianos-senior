@@ -13,6 +13,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -51,29 +52,42 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import es.guardianos.senior.core.contacts.ContactDirectory
 import es.guardianos.senior.data.CaregiverPinManager
 import es.guardianos.senior.data.CaregiverViewModel
+import es.guardianos.senior.data.PlaceSearch
+import es.guardianos.senior.data.PreferencesManager
 import es.guardianos.senior.data.ReminderType
 import es.guardianos.senior.ui.components.SeniorTabPill
 import es.guardianos.senior.ui.theme.GuardianOSSeniorTheme
 import kotlinx.coroutines.launch
 import androidx.compose.foundation.text.KeyboardOptions
+import java.time.LocalDate
 
 class CaregiverSettingsActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        val initialTab = intent.getIntExtra(EXTRA_TAB, 0)
         setContent {
             GuardianOSSeniorTheme {
                 Surface(color = MaterialTheme.colorScheme.background) {
-                    CaregiverSettingsRoute()
+                    CaregiverSettingsRoute(initialTab = initialTab)
                 }
             }
         }
     }
+
+    companion object {
+        /** Pestana inicial: 1 = Ajustes (ciudad del tiempo), 2 = Avisos. 0 = Hoy. */
+        const val EXTRA_TAB = "extra_tab"
+    }
 }
 
 @Composable
-private fun CaregiverSettingsRoute(vm: CaregiverViewModel = viewModel()) {
+private fun CaregiverSettingsRoute(
+    initialTab: Int = 0,
+    vm: CaregiverViewModel = viewModel(),
+) {
     val scope = rememberCoroutineScope()
     val context = androidx.compose.ui.platform.LocalContext.current
 
@@ -103,6 +117,17 @@ private fun CaregiverSettingsRoute(vm: CaregiverViewModel = viewModel()) {
     var caregiverName by remember { mutableStateOf("") }
     var caregiverPhone by remember { mutableStateOf("") }
     var caregiverPrimary by remember { mutableStateOf(false) }
+    var caregiverRelation by remember { mutableStateOf(ContactDirectory.RELATIONS.first()) }
+
+    // Cita de un solo dia: vacio = se repite todas las semanas.
+    var reminderDate by remember { mutableStateOf("") }
+    var reminderDateError by remember { mutableStateOf<String?>(null) }
+
+    // Ciudad del tiempo y de las noticias locales.
+    var cityQuery by remember { mutableStateOf("") }
+    var cityMessage by remember { mutableStateOf<String?>(null) }
+    val configuredPlace by PreferencesManager.weatherPlace(context)
+        .collectAsStateWithLifecycle(initialValue = null)
 
     var shoppingName by remember { mutableStateOf("") }
     var shoppingQty by remember { mutableStateOf("") }
@@ -139,8 +164,8 @@ private fun CaregiverSettingsRoute(vm: CaregiverViewModel = viewModel()) {
         true
     }
 
-    var selectedTab by remember { mutableIntStateOf(0) }
     val caregiverTabs = listOf("Hoy", "Ajustes", "Avisos", "Familia", "Compra")
+    var selectedTab by remember { mutableIntStateOf(initialTab.coerceIn(0, caregiverTabs.lastIndex)) }
 
     val pendingShoppingCount = shopping.count { !it.bought }
     val secureReadinessScore = listOf(smsGranted, notificationsGranted).count { it } / 2f
@@ -340,6 +365,68 @@ private fun CaregiverSettingsRoute(vm: CaregiverViewModel = viewModel()) {
         item {
             Card(
                 modifier = Modifier.fillMaxWidth(),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFFE3F2FD))
+            ) {
+                Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                    SectionTitle("El tiempo y las noticias")
+                    Text(
+                        text = configuredPlace?.let {
+                            "Ahora se usa ${it.name}. Así el tiempo no cambia si el móvil se queda sin GPS."
+                        } ?: "Ahora se usa la ubicación del móvil.",
+                        fontSize = 14.sp
+                    )
+                    OutlinedTextField(
+                        value = cityQuery,
+                        onValueChange = {
+                            cityQuery = it.take(40)
+                            cityMessage = null
+                        },
+                        label = { Text("Ciudad (por ejemplo, Cuenca)") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    cityMessage?.let { message ->
+                        Text(message, fontSize = 14.sp, color = Color(0xFF1F3B57))
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SeniorActionButton(
+                            onClick = {
+                                scope.launch {
+                                    cityMessage = "Buscando esa ciudad…"
+                                    val place = PlaceSearch.find(context, cityQuery)
+                                    if (place == null) {
+                                        cityMessage = "No encuentro esa ciudad. Escribe el nombre y la provincia."
+                                    } else {
+                                        PreferencesManager.setWeatherPlace(context, place)
+                                        cityQuery = ""
+                                        cityMessage = "Guardada: ${place.name}. Ya vale para el tiempo y las noticias."
+                                    }
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Buscar y guardar")
+                        }
+                        SeniorActionButton(
+                            onClick = {
+                                scope.launch {
+                                    PreferencesManager.clearWeatherPlace(context)
+                                    cityQuery = ""
+                                    cityMessage = "Se usará la ubicación del móvil (hace falta GPS)."
+                                }
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Usar mi GPS")
+                        }
+                    }
+                }
+            }
+        }
+
+        item {
+            Card(
+                modifier = Modifier.fillMaxWidth(),
                 colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF4E5))
             ) {
                 Column(modifier = Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -523,37 +610,28 @@ private fun CaregiverSettingsRoute(vm: CaregiverViewModel = viewModel()) {
                     }
 
                     Text("Tipo")
-                    if (guidedMode) {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SeniorActionButton(
-                                text = "Medicacion",
-                                onClick = { reminderType = ReminderType.MEDICATION },
-                                modifier = Modifier.weight(1f)
-                            )
-                            SeniorActionButton(
-                                text = "Comida",
-                                onClick = { reminderType = ReminderType.MEAL },
-                                modifier = Modifier.weight(1f)
-                            )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ReminderTypeButton(reminderType, ReminderType.MEDICATION, "Medicación") {
+                            reminderType = it
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            SeniorActionButton(
-                                text = "Cita",
-                                onClick = { reminderType = ReminderType.APPOINTMENT },
-                                modifier = Modifier.weight(1f)
-                            )
-                            SeniorActionButton(
-                                text = "Orientacion",
-                                onClick = { reminderType = ReminderType.REORIENTATION },
-                                modifier = Modifier.weight(1f)
-                            )
+                        ReminderTypeButton(reminderType, ReminderType.MEAL, "Comida") {
+                            reminderType = it
                         }
-                    } else {
-                        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(onClick = { reminderType = ReminderType.MEDICATION }) { Text("Med") }
-                            Button(onClick = { reminderType = ReminderType.MEAL }) { Text("Comida") }
-                            Button(onClick = { reminderType = ReminderType.APPOINTMENT }) { Text("Cita") }
-                            Button(onClick = { reminderType = ReminderType.REORIENTATION }) { Text("Orient") }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ReminderTypeButton(reminderType, ReminderType.APPOINTMENT, "Cita") {
+                            reminderType = it
+                        }
+                        ReminderTypeButton(reminderType, ReminderType.HYGIENE, "Higiene") {
+                            reminderType = it
+                        }
+                    }
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        ReminderTypeButton(reminderType, ReminderType.REORIENTATION, "Orientación") {
+                            reminderType = it
+                        }
+                        ReminderTypeButton(reminderType, ReminderType.SAFETY, "Seguridad") {
+                            reminderType = it
                         }
                     }
 
@@ -568,6 +646,51 @@ private fun CaregiverSettingsRoute(vm: CaregiverViewModel = viewModel()) {
                         DayToggle("D", selectedDays, 6)
                     }
 
+                    Text("¿Solo un día? (para citas)")
+                    OutlinedTextField(
+                        value = reminderDate,
+                        onValueChange = {
+                            reminderDate = it.filter { ch -> ch.isDigit() || ch == '-' }.take(10)
+                            reminderDateError = null
+                        },
+                        label = { Text("Fecha AAAA-MM-DD (vacío = se repite)") },
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        SeniorActionButton(
+                            onClick = {
+                                reminderDate = LocalDate.now().toString()
+                                reminderDateError = null
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Hoy")
+                        }
+                        SeniorActionButton(
+                            onClick = {
+                                reminderDate = LocalDate.now().plusDays(1).toString()
+                                reminderDateError = null
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Mañana")
+                        }
+                        SeniorActionButton(
+                            onClick = {
+                                reminderDate = ""
+                                reminderDateError = null
+                            },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Quitar")
+                        }
+                    }
+                    reminderDateError?.let { message ->
+                        Text(message, color = MaterialTheme.colorScheme.error, fontSize = 14.sp)
+                    }
+
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(
                             checked = requiresConfirmation,
@@ -578,6 +701,14 @@ private fun CaregiverSettingsRoute(vm: CaregiverViewModel = viewModel()) {
 
                     SeniorActionButton(onClick = {
                         val days = selectedDays.joinToString(separator = "") { if (it) "1" else "0" }
+                        val oneOff = reminderDate.trim().takeIf { it.isNotEmpty() }
+                        val parsedDate = oneOff?.let { raw ->
+                            runCatching { LocalDate.parse(raw) }.getOrNull()
+                        }
+                        if (oneOff != null && parsedDate == null) {
+                            reminderDateError = "La fecha tiene que ser como 2026-03-12."
+                            return@SeniorActionButton
+                        }
 
                         val editId = editingReminderId
                         if (editId == null) {
@@ -588,6 +719,7 @@ private fun CaregiverSettingsRoute(vm: CaregiverViewModel = viewModel()) {
                                 minute = reminderMinute.toIntOrNull() ?: 0,
                                 daysOfWeek = days,
                                 requiresConfirmation = requiresConfirmation,
+                                onDate = parsedDate?.toString(),
                             )
                         } else {
                             vm.updateReminder(
@@ -599,6 +731,7 @@ private fun CaregiverSettingsRoute(vm: CaregiverViewModel = viewModel()) {
                                 daysOfWeek = days,
                                 requiresConfirmation = requiresConfirmation,
                                 previousMissedCount = editingPreviousMissedCount,
+                                onDate = parsedDate?.toString(),
                             )
                         }
 
@@ -607,6 +740,8 @@ private fun CaregiverSettingsRoute(vm: CaregiverViewModel = viewModel()) {
                         reminderMinute = "0"
                         reminderType = ReminderType.MEDICATION
                         requiresConfirmation = true
+                        reminderDate = ""
+                        reminderDateError = null
                         (0..6).forEach { selectedDays[it] = true }
                         editingReminderId = null
                         editingPreviousMissedCount = 0
@@ -621,6 +756,8 @@ private fun CaregiverSettingsRoute(vm: CaregiverViewModel = viewModel()) {
                             reminderMinute = "0"
                             reminderType = ReminderType.MEDICATION
                             requiresConfirmation = true
+                            reminderDate = ""
+                            reminderDateError = null
                             (0..6).forEach { selectedDays[it] = true }
                             editingReminderId = null
                             editingPreviousMissedCount = 0
@@ -638,7 +775,9 @@ private fun CaregiverSettingsRoute(vm: CaregiverViewModel = viewModel()) {
                             verticalAlignment = Alignment.CenterVertically
                         ) {
                             Text(
-                                "${reminder.hour.toString().padStart(2, '0')}:${reminder.minute.toString().padStart(2, '0')} - ${reminder.content}",
+                                "${reminder.hour.toString().padStart(2, '0')}:${reminder.minute.toString().padStart(2, '0')} - " +
+                                    reminder.content +
+                                    (reminder.onDate?.let { date -> "  (solo $date)" } ?: ""),
                                 modifier = Modifier.weight(1f),
                                 fontSize = if (guidedMode) 20.sp else 16.sp
                             )
@@ -651,6 +790,8 @@ private fun CaregiverSettingsRoute(vm: CaregiverViewModel = viewModel()) {
                                     reminderMinute = reminder.minute.toString()
                                     reminderType = reminder.type
                                     requiresConfirmation = reminder.requiresConfirmation
+                                    reminderDate = reminder.onDate.orEmpty()
+                                    reminderDateError = null
                                     reminder.daysOfWeek.forEachIndexed { index, c ->
                                         if (index in 0..6) selectedDays[index] = c == '1'
                                     }
@@ -688,6 +829,20 @@ private fun CaregiverSettingsRoute(vm: CaregiverViewModel = viewModel()) {
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Phone),
                         modifier = Modifier.fillMaxWidth()
                     )
+                    Text("¿Quién es? (así lo verá en LLAMAR)")
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ContactDirectory.RELATIONS.forEach { relation ->
+                            SeniorActionButton(
+                                text = if (relation == caregiverRelation) "✓ $relation" else relation,
+                                onClick = { caregiverRelation = relation },
+                            )
+                        }
+                    }
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Checkbox(
                             checked = caregiverPrimary,
@@ -696,19 +851,33 @@ private fun CaregiverSettingsRoute(vm: CaregiverViewModel = viewModel()) {
                         Text("Principal")
                     }
                     SeniorActionButton(onClick = {
-                        vm.addCaregiver(caregiverName, caregiverPhone, caregiverPrimary)
+                        vm.addCaregiver(caregiverName, caregiverPhone, caregiverRelation, caregiverPrimary)
                         caregiverName = ""
                         caregiverPhone = ""
                         caregiverPrimary = false
+                        caregiverRelation = ContactDirectory.RELATIONS.first()
                     }) {
                         Text("Anadir cuidador")
                     }
 
                     caregivers.forEach { caregiver ->
-                        Text(
-                            "${if (caregiver.isPrimary) "[Principal] " else ""}${caregiver.name} - ${caregiver.phone}",
-                            fontSize = if (guidedMode) 20.sp else 16.sp
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    "${ContactDirectory.canonicalRelation(caregiver.relation)}: ${caregiver.name}" +
+                                        (if (caregiver.isPrimary) "  [Principal]" else ""),
+                                    fontSize = if (guidedMode) 20.sp else 16.sp
+                                )
+                                Text(caregiver.phone, fontSize = 14.sp)
+                            }
+                            SeniorActionButton(onClick = { vm.deleteCaregiver(caregiver.id) }) {
+                                Text("Borrar")
+                            }
+                        }
                     }
                 }
             }
@@ -834,4 +1003,19 @@ private fun DayToggle(label: String, selectedDays: MutableList<Boolean>, index: 
         )
         Text(label)
     }
+}
+
+/** Boton de tipo de aviso con marca cuando es el elegido (medicina, comida, cita...). */
+@Composable
+private fun RowScope.ReminderTypeButton(
+    selected: ReminderType,
+    type: ReminderType,
+    label: String,
+    onClick: (ReminderType) -> Unit,
+) {
+    SeniorActionButton(
+        text = if (selected == type) "✓ $label" else label,
+        onClick = { onClick(type) },
+        modifier = Modifier.weight(1f),
+    )
 }

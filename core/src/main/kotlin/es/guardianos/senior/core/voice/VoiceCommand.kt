@@ -61,7 +61,15 @@ object VoiceCommands {
             .replace("\\s+".toRegex(), " ")
     }
 
-    fun parse(raw: String, contactNames: List<String> = emptyList()): VoiceCommand {
+    /**
+     * [contactRoles] relaciona el papel familiar ya normalizado ("hija", "medico") con el nombre
+     * del contacto: asi "llama a mi hija" marca el numero correcto sin decir el nombre.
+     */
+    fun parse(
+        raw: String,
+        contactNames: List<String> = emptyList(),
+        contactRoles: Map<String, String> = emptyMap(),
+    ): VoiceCommand {
         val text = normalize(raw)
         if (text.isEmpty()) return VoiceCommand(VoiceIntent.UNKNOWN)
         val words = text.split(' ')
@@ -70,7 +78,11 @@ object VoiceCommands {
             return VoiceCommand(VoiceIntent.CALL, match)
         }
         if (words.any { it in CALL_STARTERS }) {
-            // "Llama a mi hija": se sabe que quiere llamar, pero no a quien.
+            // "Llama a mi hija" / "llama al medico": se resuelve por el papel del contacto.
+            matchRole(text, contactRoles)?.let { match ->
+                return VoiceCommand(VoiceIntent.CALL, match)
+            }
+            // Se sabe que quiere llamar, pero no a quien.
             return VoiceCommand(VoiceIntent.CALL)
         }
 
@@ -84,6 +96,17 @@ object VoiceCommands {
 
         return VoiceCommand(VoiceIntent.UNKNOWN)
     }
+
+    /**
+     * Busca el papel familiar dentro de la frase ("llama a mi hija"). Se compara la frase completa
+     * para no confundir "hijo" con "hija" ni "medico" con "medicina"; si hubiera dos coincidencias,
+     * gana la etiqueta mas larga.
+     */
+    private fun matchRole(text: String, contactRoles: Map<String, String>): String? =
+        contactRoles.entries
+            .filter { (role, name) -> role.isNotBlank() && name.isNotBlank() && text.contains(role) }
+            .maxByOrNull { it.key.length }
+            ?.value
 
     /**
      * Busca un nombre de la familia dentro de la frase. Se compara por nombre completo y por la

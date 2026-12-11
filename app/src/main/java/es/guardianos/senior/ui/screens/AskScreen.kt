@@ -33,12 +33,15 @@ import androidx.core.content.ContextCompat
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import es.guardianos.senior.R
+import es.guardianos.senior.core.contacts.ContactDirectory
+import es.guardianos.senior.core.contacts.DirectoryContact
 import es.guardianos.senior.core.voice.VoiceCommand
 import es.guardianos.senior.core.voice.VoiceCommands
 import es.guardianos.senior.core.voice.VoiceIntent
 import es.guardianos.senior.data.CaregiverEntity
 import es.guardianos.senior.data.CaregiverViewModel
 import es.guardianos.senior.data.NewsClient
+import es.guardianos.senior.data.PreferencesManager
 import es.guardianos.senior.data.RadioStations
 import es.guardianos.senior.data.SeniorDatabase
 import es.guardianos.senior.data.WeatherClient
@@ -54,6 +57,7 @@ import es.guardianos.senior.ui.scenes.formatTime
 import es.guardianos.senior.ui.scenes.pendingToday
 import es.guardianos.senior.ui.theme.SeniorPalette
 import es.guardianos.senior.ui.theme.SeniorShape
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.util.Calendar
 
@@ -87,7 +91,20 @@ fun AskScreen(
     val respondTo: (String) -> Unit = { phrase ->
         heard = phrase
         problem = null
-        val command = VoiceCommands.parse(phrase, caregivers.map { it.name })
+        val directory = caregivers.map { caregiver ->
+            DirectoryContact(
+                id = caregiver.id,
+                name = caregiver.name,
+                phone = caregiver.phone,
+                relation = caregiver.relation,
+                isPrimary = caregiver.isPrimary,
+            )
+        }
+        val command = VoiceCommands.parse(
+            phrase,
+            directory.map { it.name },
+            ContactDirectory.relationSpeakers(directory),
+        )
         scope.launch {
             val (text, target) = answerFor(context, command, caregivers)
             answer = text
@@ -256,7 +273,8 @@ fun AskScreen(
         )
 
         Text(
-            text = "Puedes decir: «¿Qué hora es?», «El tiempo», «Las noticias» o «Llama a Pilar».",
+            text = "Puedes decir: «¿Qué hora es?», «El tiempo», «Las noticias», «¿Dónde estoy?», " +
+                "«Llama a Pilar» o «Llama a mi hija».",
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
         )
@@ -283,7 +301,9 @@ private suspend fun answerFor(
         }
 
         VoiceIntent.NEWS -> {
-            val headlines = NewsClient.load(perFeed = 2)
+            // Primero lo de tu zona (si la familia fijo una ciudad) y despues lo nacional.
+            val localPlace = PreferencesManager.weatherPlace(context).first()?.name
+            val headlines = NewsClient.load(perFeed = 2, localPlace = localPlace)
             newsSpeech(headlines) to null
         }
 
@@ -306,9 +326,17 @@ private suspend fun answerFor(
         }
 
         VoiceIntent.WHERE_AM_I -> {
-            val place = PlaceLocator.current(context)
-            val text = place?.address?.let { "Estás en $it." }
-                ?: "No he podido saber dónde estás. Sal a la calle un momento y prueba otra vez."
+            val place = PlaceLocator.current(context, fresh = true)
+            val address = place?.address
+            val text = if (address != null) {
+                if (place?.fresh == true) {
+                    "Ahora mismo estás en $address."
+                } else {
+                    "La última posición que sé es $address."
+                }
+            } else {
+                "No he podido saber dónde estás. Sal a la calle un momento y prueba otra vez."
+            }
             text to null
         }
 
@@ -332,6 +360,6 @@ private suspend fun answerFor(
         }
 
         VoiceIntent.UNKNOWN -> "No te he entendido. Puedes decir: ¿qué hora es?, el tiempo, " +
-            "las noticias o llama a Pilar." to null
+            "las noticias, dónde estoy o llama a mi hija." to null
     }
 }

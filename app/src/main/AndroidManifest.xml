@@ -91,6 +91,13 @@
             android:screenOrientation="portrait"
             android:theme="@style/Theme.GuardianOSSenior" />
 
+        <!-- LLAMAR: agenda de casa con hija, hijo, cuidador, médico, vecino, 112 y marcador. -->
+        <activity
+            android:name=".ui.CallActivity"
+            android:exported="false"
+            android:screenOrientation="portrait"
+            android:theme="@style/Theme.GuardianOSSenior" />
+
         <!-- PREGUNTAR: voz; necesita el microfono, que se pide en la propia pantalla. -->
         <activity
             android:name=".ui.AskActivity"

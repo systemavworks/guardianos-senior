@@ -1,6 +1,7 @@
 package es.guardianos.senior.ui.screens
 
 import android.content.Context
+import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -16,6 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -28,10 +30,12 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.compose.LifecycleResumeEffect
 import es.guardianos.senior.R
 import es.guardianos.senior.core.weather.WeatherSymbols
 import es.guardianos.senior.data.WeatherClient
 import es.guardianos.senior.data.WeatherSnapshot
+import es.guardianos.senior.ui.CaregiverSettingsActivity
 import es.guardianos.senior.ui.components.SeniorScreenScaffold
 import es.guardianos.senior.ui.components.SeniorTile
 import es.guardianos.senior.ui.components.speakToSenior
@@ -48,9 +52,16 @@ fun WeatherScreen(context: Context, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     var snapshot by remember { mutableStateOf<WeatherSnapshot?>(null) }
     var loading by remember { mutableStateOf(true) }
-    var attempt by remember { mutableStateOf(0) }
+    var loadKey by remember { mutableIntStateOf(0) }
+    var firstResume by remember { mutableStateOf(true) }
 
-    LaunchedEffect(attempt) {
+    // Al volver del panel (donde la familia cambia la ciudad) se mira el tiempo otra vez.
+    LifecycleResumeEffect(Unit) {
+        if (firstResume) firstResume = false else loadKey += 1
+        onPauseOrDispose { }
+    }
+
+    LaunchedEffect(loadKey) {
         loading = true
         snapshot = WeatherClient.load(context)
         loading = false
@@ -117,9 +128,27 @@ fun WeatherScreen(context: Context, onClose: () -> Unit) {
                 modifier = Modifier
                     .weight(1f)
                     .height(96.dp),
-                onClick = { attempt += 1 },
+                onClick = { loadKey += 1 },
             )
         }
+
+        // La ciudad la fija la familia en el panel: aqui solo se avisa y se lleva hasta alli.
+        SeniorTile(
+            iconRes = R.drawable.ic_place,
+            label = "CAMBIAR CIUDAD",
+            caption = snapshot?.place?.let { "ahora: $it" } ?: "la elige la familia",
+            topColor = SeniorPalette.MessageTeal,
+            bottomColor = SeniorPalette.MessageTealDeep,
+            modifier = Modifier
+                .fillMaxWidth()
+                .height(84.dp),
+            onClick = {
+                context.startActivity(
+                    Intent(context, CaregiverSettingsActivity::class.java)
+                        .putExtra(CaregiverSettingsActivity.EXTRA_TAB, 1)
+                )
+            },
+        )
     }
 }
 

@@ -8,6 +8,7 @@ import es.guardianos.senior.data.*
 import es.guardianos.senior.data.SeniorDatabase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.time.LocalDate
 import java.time.LocalDateTime
 import java.time.format.DateTimeFormatter
 import java.util.Calendar
@@ -121,14 +122,24 @@ class MemoryReminderWorker(
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
             // A la hora exacta, sin segundos ni milisegundos heredados del momento del alta.
-            val triggerTime = Calendar.getInstance().apply {
+            val now = Calendar.getInstance()
+            val trigger = Calendar.getInstance().apply {
                 set(Calendar.HOUR_OF_DAY, reminder.hour)
                 set(Calendar.MINUTE, reminder.minute)
                 set(Calendar.SECOND, 0)
                 set(Calendar.MILLISECOND, 0)
-                if (before(Calendar.getInstance())) add(Calendar.DATE, 1)
-            }.timeInMillis
-            return AlarmScheduler.scheduleAt(context, triggerTime, pendingIntent)
+            }
+            val oneOff = reminder.onDate?.let { raw ->
+                runCatching { LocalDate.parse(raw) }.getOrNull()
+            }
+            if (oneOff != null) {
+                // Cita de un solo dia: a esa fecha exacta. Si ya paso no se programa nada.
+                trigger.set(oneOff.year, oneOff.monthValue - 1, oneOff.dayOfMonth)
+                if (!trigger.after(now)) return false
+            } else if (trigger.before(now)) {
+                trigger.add(Calendar.DATE, 1)
+            }
+            return AlarmScheduler.scheduleAt(context, trigger.timeInMillis, pendingIntent)
         }
 
         /**
@@ -138,7 +149,10 @@ class MemoryReminderWorker(
         suspend fun rescheduleAll(context: Context) {
             val dao = SeniorDatabase.getInstance(context).reminderDao()
             dao.getAllOnce()
-                .filter { it.recurring && it.daysOfWeek.contains('1') }
+                .filter { reminder ->
+                    reminder.onDate != null ||
+                        (reminder.recurring && reminder.daysOfWeek.contains('1'))
+                }
                 .forEach { reminder -> scheduleExact(context, reminder) }
             scheduleDaily(context)
         }

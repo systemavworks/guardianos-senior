@@ -47,14 +47,36 @@ internal fun formatTime(hour: Int, minute: Int): String =
 /** Indice de hoy en el formato de la base de datos: 0 = lunes ... 6 = domingo. */
 internal fun todayIndex(now: Calendar): Int = (now.get(Calendar.DAY_OF_WEEK) + 5) % 7
 
-/** Avisos que tocan hoy segun el dia de la semana, en orden de hora. */
+/** Fecha de hoy en el mismo formato que guarda la base de datos (yyyy-MM-dd). */
+internal fun isoDate(now: Calendar = Calendar.getInstance()): String = String.format(
+    Locale.ROOT,
+    "%04d-%02d-%02d",
+    now.get(Calendar.YEAR),
+    now.get(Calendar.MONTH) + 1,
+    now.get(Calendar.DAY_OF_MONTH),
+)
+
+/**
+ * Avisos que tocan hoy, en orden de hora.
+ *
+ * Un aviso normal depende del dia de la semana; una cita con [ReminderEntity.onDate] solo cuenta
+ * ese dia concreto, aunque el dia de la semana coincida en otra semana.
+ */
 internal fun remindersToday(
     reminders: List<ReminderEntity>,
     now: Calendar = Calendar.getInstance(),
 ): List<ReminderEntity> {
     val index = todayIndex(now)
+    val today = isoDate(now)
     return reminders
-        .filter { it.daysOfWeek.getOrNull(index) == '1' }
+        .filter { reminder ->
+            val oneOff = reminder.onDate?.takeIf { it.isNotBlank() }
+            if (oneOff != null) {
+                oneOff == today
+            } else {
+                reminder.daysOfWeek.getOrNull(index) == '1'
+            }
+        }
         .sortedBy { it.hour * 60 + it.minute }
 }
 

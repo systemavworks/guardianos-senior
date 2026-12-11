@@ -1,6 +1,7 @@
 package es.guardianos.senior.ui.screens
 
 import android.content.Context
+import android.content.Intent
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -42,14 +43,15 @@ import es.guardianos.senior.data.PreferencesManager
 import es.guardianos.senior.data.ReminderEntity
 import es.guardianos.senior.service.CompanionSpeaker
 import es.guardianos.senior.service.ReminderCoordinator
+import es.guardianos.senior.ui.CallActivity
+import es.guardianos.senior.ui.CaregiverSettingsActivity
 import es.guardianos.senior.ui.components.SeniorBackButton
 import es.guardianos.senior.ui.components.SeniorTabPill
 import es.guardianos.senior.ui.components.SeniorTile
-import es.guardianos.senior.ui.components.dialPhone
 import es.guardianos.senior.ui.scenes.formatDate
 import es.guardianos.senior.ui.scenes.formatTime
 import es.guardianos.senior.ui.scenes.greetingFor
-import es.guardianos.senior.ui.scenes.pendingToday
+import es.guardianos.senior.ui.scenes.isConfirmedToday
 import es.guardianos.senior.ui.scenes.rememberNow
 import es.guardianos.senior.ui.scenes.remindersToday
 import es.guardianos.senior.ui.theme.SeniorPalette
@@ -71,14 +73,13 @@ fun HelperScreen(
     viewModel: CaregiverViewModel = viewModel(),
 ) {
     val reminders by viewModel.reminders.collectAsStateWithLifecycle()
-    val caregivers by viewModel.caregivers.collectAsStateWithLifecycle()
-    val primaryCaregiver = caregivers.firstOrNull { it.isPrimary } ?: caregivers.firstOrNull()
 
     val now by rememberNow()
-    val pending = remember(reminders, now) { pendingToday(reminders, now) }
-    val doneToday = remember(reminders, now) {
-        (remindersToday(reminders, now).size - pending.size).coerceAtLeast(0)
-    }
+    // El plan completo del dia, en orden de hora: lo hecho tambien se ve, para que el mayor sepa
+    // que ya esta cumplido sin tener que recordarlo.
+    val todayPlan = remember(reminders, now) { remindersToday(reminders, now) }
+    val pending = remember(todayPlan, now) { todayPlan.filterNot { isConfirmedToday(it, now) } }
+    val doneToday = todayPlan.size - pending.size
 
     val scope = rememberCoroutineScope()
     // null mientras DataStore responde: asi no se habla antes de saber si la voz esta apagada.
@@ -180,12 +181,14 @@ fun HelperScreen(
                     )
                 }
             }
-            if (pending.isEmpty()) {
-                item { HelperCalmCard(doneToday = doneToday) }
+            if (todayPlan.isEmpty()) {
+                item { HelperCalmCard(doneToday = 0) }
             } else {
-                items(pending, key = { it.id }) { reminder ->
+                item { HelperPlanHeader(pendingCount = pending.size, total = todayPlan.size) }
+                items(todayPlan, key = { it.id }) { reminder ->
                     HelperReminderCard(
                         reminder = reminder,
+                        done = isConfirmedToday(reminder, now),
                         onSpeak = {
                             val clock = formatTime(reminder.hour, reminder.minute)
                             speakOutLoud("A las $clock, ${reminder.content}")
@@ -207,20 +210,39 @@ fun HelperScreen(
             }
 
             item {
-                SeniorTile(
-                    iconRes = R.drawable.ic_call,
-                    label = primaryCaregiver?.name?.uppercase()
-                        ?.let { "LLAMAR A $it" }
-                        ?: "LLAMAR A MI FAMILIA",
-                    caption = "se abre el marcador",
-                    topColor = SeniorPalette.CallGreen,
-                    bottomColor = SeniorPalette.CallGreenDeep,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(96.dp),
-                    onClick = { dialPhone(context, primaryCaregiver?.phone) },
-                )
+                Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                    SeniorTile(
+                        iconRes = R.drawable.ic_helper,
+                        label = "AÑADIR O CAMBIAR",
+                        caption = "avisos, medicinas y citas",
+                        topColor = SeniorPalette.HelperViolet,
+                        bottomColor = SeniorPalette.HelperVioletDeep,
+                        modifier = Modifier
+                            .weight(1.2f)
+                            .height(100.dp),
+                        onClick = {
+                            // La familia entra con el PIN: el mayor no borra sus propios avisos solo.
+                            context.startActivity(
+                                Intent(context, CaregiverSettingsActivity::class.java)
+                                    .putExtra(CaregiverSettingsActivity.EXTRA_TAB, 2)
+                            )
+                        },
+                    )
+                    SeniorTile(
+                        iconRes = R.drawable.ic_call,
+                        label = "LLAMAR",
+                        caption = "hija, médico, vecino…",
+                        topColor = SeniorPalette.CallGreen,
+                        bottomColor = SeniorPalette.CallGreenDeep,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(100.dp),
+                        onClick = { context.startActivity(Intent(context, CallActivity::class.java)) },
+                    )
+                }
             }
+
+            item { HelperEmergencyCard() }
 
             item {
                 Text(
@@ -306,7 +328,7 @@ private fun HelperCalmCard(doneToday: Int) {
             Spacer(modifier = Modifier.width(12.dp))
             Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text(
-                    text = "No tienes avisos pendientes",
+                    text = "Hoy no tienes avisos",
                     style = MaterialTheme.typography.titleLarge,
                     fontWeight = FontWeight.Bold,
                     color = MaterialTheme.colorScheme.onPrimaryContainer,
@@ -325,16 +347,78 @@ private fun HelperCalmCard(doneToday: Int) {
     }
 }
 
+/** Cabecera del plan del dia: cuantos quedan y cuantos hay en total, en orden de hora. */
+@Composable
+private fun HelperPlanHeader(pendingCount: Int, total: Int) {
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            text = "HOY, POR HORAS",
+            style = MaterialTheme.typography.labelLarge,
+            color = SeniorPalette.TextSecondary,
+            modifier = Modifier.weight(1f),
+        )
+        Text(
+            text = if (pendingCount == 0) {
+                "todo hecho"
+            } else {
+                "$pendingCount de $total sin hacer"
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onBackground.copy(alpha = 0.7f),
+        )
+    }
+}
+
+/**
+ * Explicacion del boton rojo de la pantalla de inicio. El mayor (y sus hijos) preguntaban para que
+ * servia: mejor decirlo aqui, en su pantalla, que en un manual que nadie lee.
+ */
+@Composable
+private fun HelperEmergencyCard() {
+    Surface(
+        modifier = Modifier.fillMaxWidth(),
+        shape = SeniorShape.Card,
+        color = SeniorPalette.Surface,
+        shadowElevation = 1.dp,
+    ) {
+        Row(modifier = Modifier.padding(16.dp)) {
+            Icon(
+                painter = painterResource(id = R.drawable.ic_emergency),
+                contentDescription = null,
+                tint = SeniorPalette.DangerRed,
+                modifier = Modifier.size(40.dp),
+            )
+            Spacer(modifier = Modifier.width(12.dp))
+            Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                Text(
+                    text = "¿Para qué sirve EMERGENCIA?",
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold,
+                    color = MaterialTheme.colorScheme.onSurface,
+                )
+                Text(
+                    text = "Si mantienes pulsado el botón rojo, el móvil vigila las caídas. " +
+                        "Si nota un golpe, te avisa en voz alta y, si no lo paras, llama al 112. " +
+                        "Toca otra vez para apagarlo.",
+                    style = MaterialTheme.typography.bodyMedium,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+        }
+    }
+}
+
 @Composable
 private fun HelperReminderCard(
     reminder: ReminderEntity,
+    done: Boolean,
     onSpeak: () -> Unit,
     onDone: () -> Unit,
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
         shape = SeniorShape.Card,
-        color = SeniorPalette.Surface,
+        color = if (done) MaterialTheme.colorScheme.primaryContainer else SeniorPalette.Surface,
         shadowElevation = 1.dp,
     ) {
         Column(
@@ -346,7 +430,7 @@ private fun HelperReminderCard(
                     text = formatTime(reminder.hour, reminder.minute),
                     style = MaterialTheme.typography.headlineSmall,
                     fontWeight = FontWeight.Bold,
-                    color = SeniorPalette.HelperViolet,
+                    color = if (done) SeniorPalette.Success else SeniorPalette.HelperViolet,
                 )
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
@@ -354,31 +438,52 @@ private fun HelperReminderCard(
                     style = MaterialTheme.typography.labelMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )
+                if (done) {
+                    Spacer(modifier = Modifier.weight(1f))
+                    Text(
+                        text = "HECHO",
+                        style = MaterialTheme.typography.labelLarge,
+                        fontWeight = FontWeight.Bold,
+                        color = SeniorPalette.Success,
+                    )
+                }
             }
             Text(
                 text = reminder.content,
                 style = MaterialTheme.typography.titleLarge,
-                color = MaterialTheme.colorScheme.onSurface,
+                color = if (done) {
+                    MaterialTheme.colorScheme.onPrimaryContainer
+                } else {
+                    MaterialTheme.colorScheme.onSurface
+                },
             )
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                SeniorTile(
-                    iconRes = R.drawable.ic_shield,
-                    label = "YA LO HE HECHO",
-                    topColor = SeniorPalette.CallGreen,
-                    bottomColor = SeniorPalette.CallGreenDeep,
-                    modifier = Modifier
-                        .weight(1f)
-                        .height(84.dp),
-                    onClick = onDone,
-                )
+                if (!done) {
+                    SeniorTile(
+                        iconRes = R.drawable.ic_shield,
+                        label = "YA LO HE HECHO",
+                        topColor = SeniorPalette.CallGreen,
+                        bottomColor = SeniorPalette.CallGreenDeep,
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(84.dp),
+                        onClick = onDone,
+                    )
+                }
                 SeniorTile(
                     iconRes = R.drawable.ic_helper,
                     label = "OÍR",
                     topColor = SeniorPalette.HelperViolet,
                     bottomColor = SeniorPalette.HelperVioletDeep,
-                    modifier = Modifier
-                        .width(104.dp)
-                        .height(84.dp),
+                    modifier = if (done) {
+                        Modifier
+                            .fillMaxWidth()
+                            .height(84.dp)
+                    } else {
+                        Modifier
+                            .width(104.dp)
+                            .height(84.dp)
+                    },
                     onClick = onSpeak,
                 )
             }

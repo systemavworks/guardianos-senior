@@ -33,6 +33,15 @@ class FallDetectionService : Service(), SensorEventListener {
 
     override fun onBind(intent: Intent?): IBinder? = null
 
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        // La notificacion permanente ofrece PARAR: es la forma de arrepentirse sin abrir la app.
+        if (intent?.action == ACTION_STOP) {
+            cancelPanic()
+            return START_NOT_STICKY
+        }
+        return START_STICKY
+    }
+
     /**
      * Android 14 exige declarar el tipo al pasar a primer plano. El servicio usa "specialUse"
      * (deteccion de caidas), asi que sin este tipo startForeground lanzaba una excepcion y el
@@ -90,6 +99,12 @@ class FallDetectionService : Service(), SensorEventListener {
     private fun triggerPanicCountdown() {
         countdownJob?.cancel()
         countdownJob = scope.launch {
+            CompanionSpeaker.initialize(applicationContext)
+            CompanionSpeaker.speak(
+                "He notado un golpe. Si estás bien, pulsa PARAR en la notificación. " +
+                    "Si no, llamaré al 112.",
+                flush = true,
+            )
             delay(10_000) // 10 segundos para cancelar
             if (isActive) activateEmergency()
         }
@@ -123,12 +138,22 @@ class FallDetectionService : Service(), SensorEventListener {
 
     private fun buildServiceNotification() = NotificationCompat.Builder(this, "fall_channel")
         .setContentTitle("🛡️ GuardianOS Senior")
-        .setContentText("Protección activa. Pulsa para cancelar alarma.")
+        .setContentText("Vigilando caídas. Si has tenido un golpe, pulsa PARAR.")
         .setSmallIcon(R.drawable.ic_emergency)
         .setContentIntent(
             PendingIntent.getActivity(
                 this, 0,
                 Intent(this, MainActivity::class.java),
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
+        )
+        .addAction(
+            0,
+            "PARAR",
+            PendingIntent.getService(
+                this,
+                1,
+                Intent(this, FallDetectionService::class.java).setAction(ACTION_STOP),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
         )
@@ -151,5 +176,8 @@ class FallDetectionService : Service(), SensorEventListener {
     private companion object {
         /** Identificador de la notificacion permanente del servicio. */
         const val NOTIFICATION_ID = 1
+
+        /** Accion del boton PARAR de la notificacion permanente. */
+        const val ACTION_STOP = "es.guardianos.senior.STOP_FALL_WATCH"
     }
 }

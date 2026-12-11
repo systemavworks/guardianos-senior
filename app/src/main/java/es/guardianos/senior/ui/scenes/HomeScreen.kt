@@ -42,6 +42,7 @@ import es.guardianos.senior.data.CaregiverViewModel
 import es.guardianos.senior.data.ReminderEntity
 import es.guardianos.senior.service.FallDetectionService
 import es.guardianos.senior.ui.AskActivity
+import es.guardianos.senior.ui.CallActivity
 import es.guardianos.senior.ui.CaregiverSettingsActivity
 import es.guardianos.senior.ui.HelperActivity
 import es.guardianos.senior.ui.MoreActivity
@@ -51,7 +52,6 @@ import es.guardianos.senior.ui.components.SENIOR_MIN_PRESS_MS
 import es.guardianos.senior.ui.components.SeniorPillButton
 import es.guardianos.senior.ui.components.SeniorTapSurface
 import es.guardianos.senior.ui.components.SeniorTile
-import es.guardianos.senior.ui.components.dialPhone
 import es.guardianos.senior.ui.theme.SeniorPalette
 import es.guardianos.senior.ui.theme.seniorGradient
 import java.util.Calendar
@@ -71,10 +71,8 @@ fun HomeScreen(
     context: Context,
     viewModel: CaregiverViewModel = viewModel(),
 ) {
-    val caregivers by viewModel.caregivers.collectAsStateWithLifecycle()
     val reminders by viewModel.reminders.collectAsStateWithLifecycle()
 
-    val primaryCaregiver = caregivers.firstOrNull { it.isPrimary } ?: caregivers.firstOrNull()
     val now by rememberNow()
     // Depende del reloj: un aviso confirmado o que ya ha pasado deja de anunciarse.
     val nextReminder = remember(reminders, now) { nextReminderToday(reminders, now) }
@@ -131,11 +129,11 @@ fun HomeScreen(
             SeniorTile(
                 iconRes = R.drawable.ic_call,
                 label = "LLAMAR",
-                caption = primaryCaregiver?.let { "a ${it.name}" } ?: "a mi familia",
+                caption = "hija, médico, vecino…",
                 topColor = SeniorPalette.CallGreen,
                 bottomColor = SeniorPalette.CallGreenDeep,
                 modifier = Modifier.weight(1f).height(112.dp),
-                onClick = { dialPhone(context, primaryCaregiver?.phone) },
+                onClick = { context.startActivity(Intent(context, CallActivity::class.java)) },
             )
             SeniorTile(
                 iconRes = R.drawable.ic_photos,
@@ -288,12 +286,12 @@ private fun ClockBadge(now: Calendar) {
 @Composable
 private fun EmergencyButton(active: Boolean, onClick: () -> Unit) {
     val label = if (active) "VIGILANCIA ACTIVA" else "EMERGENCIA"
-    val caption = if (active) "Toca para parar" else "Mantén pulsado para activar"
+    val caption = if (active) "Toca para parar" else "Caídas: avisa al 112"
     SeniorTapSurface(
         contentDescription = if (active) {
             "Vigilancia de caídas activa. Toca para parar"
         } else {
-            "EMERGENCIA: mantén pulsado para activar la vigilancia"
+            "EMERGENCIA: mantén pulsado para vigilar las caídas y avisar al 112"
         },
         color = SeniorPalette.DangerRed,
         brush = if (active) {

@@ -7,6 +7,7 @@ import org.xmlpull.v1.XmlPullParser
 import java.io.InputStreamReader
 import java.net.HttpURLConnection
 import java.net.URL
+import java.net.URLEncoder
 import java.nio.charset.Charset
 
 /** Titular ya limpio, con el nombre del periodico para poder decir "según ABC". */
@@ -15,6 +16,9 @@ data class NewsHeadline(val title: String, val source: String)
 /**
  * Titulares de los RSS de siempre (El Mundo, ABC y Europa Press), igual que AbueloOS. Solo se leen
  * los titulos: el mayor no necesita abrir la noticia para estar al dia.
+ *
+ * Si la familia ha fijado una ciudad, se añaden delante los titulares de la zona (Google News por
+ * busqueda, que no necesita clave ni registro). Si esa busqueda falla, quedan los nacionales.
  */
 object NewsClient {
 
@@ -27,15 +31,29 @@ object NewsClient {
     )
 
     /** Si un periodico falla, se devuelven los demas: la pantalla nunca se queda en blanco. */
-    suspend fun load(perFeed: Int = 3): List<NewsHeadline> = withContext(Dispatchers.IO) {
-        val perSource = FEEDS.map { (source, url) ->
-            runCatching { fetchFeed(url, source, perFeed) }.getOrDefault(emptyList())
+    suspend fun load(perFeed: Int = 3, localPlace: String? = null): List<NewsHeadline> =
+        withContext(Dispatchers.IO) {
+            val place = localPlace?.trim()?.takeIf { it.isNotEmpty() }
+            val local = place?.let { name ->
+                runCatching { fetchFeed(localFeedUrl(name), "Cerca de $name", perFeed) }
+                    .getOrDefault(emptyList())
+            }.orEmpty()
+
+            val perSource = FEEDS.map { (source, url) ->
+                runCatching { fetchFeed(url, source, perFeed) }.getOrDefault(emptyList())
+            }
+            // Se mezclan las fuentes (uno de cada) para que no salgan los tres primeros del mismo
+            // periodico: asi el mayor oye cosas distintas.
+            val national = (0 until perFeed).flatMap { index ->
+                perSource.mapNotNull { headlines -> headlines.getOrNull(index) }
+            }
+            (local + national).distinctBy { it.title.lowercase() }
         }
-        // Se mezclan las fuentes (uno de cada) para que no salgan los tres primeros del mismo
-        // periodico: asi el mayor oye cosas distintas.
-        (0 until perFeed).flatMap { index ->
-            perSource.mapNotNull { headlines -> headlines.getOrNull(index) }
-        }
+
+    /** Google News por busqueda: sirve para cualquier municipio sin mantener una lista de RSS. */
+    private fun localFeedUrl(place: String): String {
+        val query = URLEncoder.encode(place, "UTF-8")
+        return "https://news.google.com/rss/search?q=$query&hl=es&gl=ES&ceid=ES:es"
     }
 
     private fun fetchFeed(url: String, source: String, limit: Int): List<NewsHeadline> {

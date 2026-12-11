@@ -5,6 +5,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.Uri
+import android.provider.Settings
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.Arrangement
@@ -40,6 +41,7 @@ import es.guardianos.senior.ui.components.SeniorTile
 import es.guardianos.senior.ui.components.speakToSenior
 import es.guardianos.senior.ui.theme.SeniorPalette
 import es.guardianos.senior.ui.theme.SeniorShape
+import kotlin.math.roundToInt
 
 /**
  * ¿DÓNDE ESTOY? Da la direccion en letra enorme y, con un boton, manda la posicion al familiar por
@@ -58,6 +60,7 @@ fun WhereAmIScreen(
     var place by remember { mutableStateOf<PlaceInfo?>(null) }
     var loading by remember { mutableStateOf(true) }
     var permissionDenied by remember { mutableStateOf(false) }
+    var gpsEnabled by remember { mutableStateOf(true) }
     var attempt by remember { mutableStateOf(0) }
 
     val askPermission = rememberLauncherForActivityResult(
@@ -76,8 +79,10 @@ fun WhereAmIScreen(
             loading = false
             return@LaunchedEffect
         }
+        gpsEnabled = PlaceLocator.isLocationEnabled(context)
         loading = true
-        place = PlaceLocator.current(context)
+        // Posicion de ahora: se espera al GPS hasta 12 s y, si no llega, se usa la ultima conocida.
+        place = PlaceLocator.current(context, fresh = true)
         loading = false
     }
 
@@ -120,8 +125,25 @@ fun WhereAmIScreen(
                         fontWeight = FontWeight.Bold,
                         color = Color.White,
                     )
+                    Text(
+                        text = when {
+                            place?.fresh == true -> place?.accuracyMeters?.let { meters ->
+                                "Posición de ahora (margen ±${meters.roundToInt()} m)"
+                            } ?: "Posición de ahora"
+                            else -> "Última posición conocida: puede no ser de ahora"
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Color.White.copy(alpha = 0.92f),
+                    )
                 }
             }
+        }
+
+        if (!loading && !permissionDenied && !gpsEnabled) {
+            InfoCard(
+                title = "El GPS está apagado",
+                body = "Enciéndelo para que la posición sea de ahora. Después pulsa OTRA VEZ.",
+            )
         }
 
         val current = place
@@ -159,8 +181,9 @@ fun WhereAmIScreen(
                     .weight(1f)
                     .height(96.dp),
                 onClick = {
-                    val text = current?.address?.let { "Estás en $it." }
-                        ?: "Todavía no sé dónde estás. Sal a la calle un momento y vuelve a intentarlo."
+                    val text = place?.address?.let { address ->
+                        if (place?.fresh == true) "Ahora mismo estás en $address." else "La última posición que sé es $address."
+                    } ?: "Todavía no sé dónde estás. Sal a la calle un momento y vuelve a intentarlo."
                     speakToSenior(scope, context, text)
                 },
             )
@@ -175,6 +198,22 @@ fun WhereAmIScreen(
                         .weight(1f)
                         .height(96.dp),
                     onClick = { askPermission.launch(Manifest.permission.ACCESS_FINE_LOCATION) },
+                )
+            } else if (!gpsEnabled) {
+                SeniorTile(
+                    iconRes = R.drawable.ic_place,
+                    label = "ACTIVAR GPS",
+                    caption = "en los ajustes",
+                    topColor = SeniorPalette.Warning,
+                    bottomColor = SeniorPalette.Warning,
+                    modifier = Modifier
+                        .weight(1f)
+                        .height(96.dp),
+                    onClick = {
+                        val intent = Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)
+                            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                        runCatching { context.startActivity(intent) }
+                    },
                 )
             } else {
                 SeniorTile(

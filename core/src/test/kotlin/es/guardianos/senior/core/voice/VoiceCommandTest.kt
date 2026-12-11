@@ -77,6 +77,22 @@ class VoiceCommandTest {
     }
 
     @Test
+    fun `resuelve la llamada por el papel familiar`() {
+        val roles = mapOf("hija" to "Pilar", "medico" to "Doctor Ruiz")
+
+        assertEquals("Pilar", VoiceCommands.parse("llama a mi hija", listOf("Pilar"), roles).contactName)
+        assertEquals("Doctor Ruiz", VoiceCommands.parse("llama al médico", listOf("Doctor Ruiz"), roles).contactName)
+        assertNull(VoiceCommands.parse("llama a mi vecino", listOf("Pilar"), roles).contactName)
+    }
+
+    @Test
+    fun `el nombre dicho gana al papel`() {
+        val roles = mapOf("hija" to "Pilar")
+        val command = VoiceCommands.parse("llama a Lucía, mi hija", listOf("Lucía", "Pilar"), roles)
+        assertEquals("Lucía", command.contactName)
+    }
+
+    @Test
     fun `una frase cualquiera no inventa nada`() {
         assertEquals(VoiceIntent.UNKNOWN, intent("Buenos días, ¿qué tal?"))
         assertEquals(VoiceIntent.UNKNOWN, intent(""))

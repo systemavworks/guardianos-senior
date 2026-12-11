@@ -33,6 +33,7 @@ class HomeContextTest {
         hour: Int,
         confirmedAt: Long? = null,
         daysOfWeek: String = todayMask(),
+        onDate: String? = null,
     ) = ReminderEntity(
         id = id,
         type = ReminderType.MEDICATION,
@@ -42,6 +43,7 @@ class HomeContextTest {
         daysOfWeek = daysOfWeek,
         requiresConfirmation = true,
         confirmedAt = confirmedAt,
+        onDate = onDate,
     )
 
     @Test
@@ -94,5 +96,21 @@ class HomeContextTest {
         val done = reminder("hecho", hour = 9, confirmedAt = now.timeInMillis)
 
         assertNull(nextReminderToday(listOf(done), now))
+    }
+
+    @Test
+    fun `una cita de un solo dia solo cuenta ese dia`() {
+        val citaHoy = reminder("cita-hoy", hour = 11, daysOfWeek = "0000000", onDate = isoDate(now))
+        val citaOtroDia = reminder("cita-otro", hour = 11, onDate = "2000-01-01")
+        val semanal = reminder("semanal", hour = 8)
+
+        val result = remindersToday(listOf(citaOtroDia, citaHoy, semanal), now)
+
+        assertEquals(listOf("semanal", "cita-hoy"), result.map { it.id })
+    }
+
+    @Test
+    fun `isoDate usa el formato que guarda la base de datos`() {
+        assertTrue(isoDate(now).matches(Regex("\\d{4}-\\d{2}-\\d{2}")))
     }
 }

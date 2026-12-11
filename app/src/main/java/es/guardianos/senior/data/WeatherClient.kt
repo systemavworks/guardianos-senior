@@ -11,6 +11,7 @@ import es.guardianos.senior.core.weather.DailyForecast
 import es.guardianos.senior.core.weather.DayPoint
 import es.guardianos.senior.core.weather.HourPoint
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
 import java.net.HttpURLConnection
@@ -28,26 +29,30 @@ data class WeatherSnapshot(
 /**
  * Tiempo de MET Norway (api.met.no): gratis, sin clave y sin cuentas. Solo se manda la posicion
  * aproximada, igual que hace AbueloOS, y se pide con un User-Agent propio porque la API lo exige.
+ *
+ * Si la familia ha fijado una ciudad en el panel, se usa esa y no se toca el GPS: asi el tiempo no
+ * cambia porque el movil se haya quedado sin cobertura o el mayor este de visita.
  */
 object WeatherClient {
 
     private const val ENDPOINT = "https://api.met.no/weatherapi/locationforecast/2.0/compact"
     private const val USER_AGENT = "GuardianOSSenior/1.0 (app movil para personas mayores)"
 
-    // Sin permiso de ubicacion se usa Madrid: es mejor dar un dato que dejar la pantalla vacia.
+    // Sin ciudad configurada ni permiso de ubicacion se usa Madrid: mejor un dato que nada.
     private const val FALLBACK_LAT = 40.4168
     private const val FALLBACK_LON = -3.7038
 
     suspend fun load(context: Context): WeatherSnapshot? = withContext(Dispatchers.IO) {
-        val location = lastKnownLocation(context)
-        val lat = location?.latitude ?: FALLBACK_LAT
-        val lon = location?.longitude ?: FALLBACK_LON
+        val configured = PreferencesManager.weatherPlace(context).first()
+        val location = if (configured == null) lastKnownLocation(context) else null
+        val lat = configured?.latitude ?: location?.latitude ?: FALLBACK_LAT
+        val lon = configured?.longitude ?: location?.longitude ?: FALLBACK_LON
 
         val body = httpGet("$ENDPOINT?lat=$lat&lon=$lon") ?: return@withContext null
         val points = parsePoints(body)
         if (points.isEmpty()) return@withContext null
 
-        val place = placeName(context, lat, lon) ?: "tu zona"
+        val place = configured?.name ?: placeName(context, lat, lon) ?: "tu zona"
         WeatherSnapshot(
             place = place,
             temperature = points.first().temperature,

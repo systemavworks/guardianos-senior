@@ -20,6 +20,16 @@ object PreferencesManager {
         val secretWord: String? = null,
     )
 
+    /**
+     * Ciudad que la familia fija para el tiempo y las noticias locales. Si no hay nada guardado se
+     * usa la ubicacion del movil (o Madrid como ultimo recurso).
+     */
+    data class WeatherPlace(
+        val name: String,
+        val latitude: Double,
+        val longitude: Double,
+    )
+
     private object Keys {
         val AUTO_ANSWER = booleanPreferencesKey("auto_answer")
         val AUTO_ANSWER_RINGS = intPreferencesKey("auto_answer_rings")
@@ -31,6 +41,10 @@ object PreferencesManager {
         val SECRET_WORD_RECORD = stringPreferencesKey("secret_word_record")
         /** Voz del ayudante encendida (por defecto si: es la ayuda que espera el mayor). */
         val VOICE_ENABLED = booleanPreferencesKey("voice_enabled")
+        /** Ciudad elegida por la familia para el tiempo y las noticias de la zona. */
+        val WEATHER_PLACE_NAME = stringPreferencesKey("weather_place_name")
+        val WEATHER_PLACE_LAT = doublePreferencesKey("weather_place_lat")
+        val WEATHER_PLACE_LON = doublePreferencesKey("weather_place_lon")
         /** Clave de la v1.0.0, que guardaba el PIN en claro: solo se lee para migrarla. */
         val LEGACY_CAREGIVER_PIN = stringPreferencesKey("caregiver_pin")
     }
@@ -53,6 +67,32 @@ object PreferencesManager {
 
     suspend fun setVoiceEnabled(context: Context, enabled: Boolean) {
         context.dataStore.edit { prefs -> prefs[Keys.VOICE_ENABLED] = enabled }
+    }
+
+    /** Ciudad elegida por la familia; null = usar la ubicacion del movil. */
+    fun weatherPlace(context: Context): Flow<WeatherPlace?> =
+        context.dataStore.data.map { prefs ->
+            val name = prefs[Keys.WEATHER_PLACE_NAME]?.takeIf { it.isNotBlank() } ?: return@map null
+            val lat = prefs[Keys.WEATHER_PLACE_LAT] ?: return@map null
+            val lon = prefs[Keys.WEATHER_PLACE_LON] ?: return@map null
+            WeatherPlace(name = name, latitude = lat, longitude = lon)
+        }
+
+    suspend fun setWeatherPlace(context: Context, place: WeatherPlace) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.WEATHER_PLACE_NAME] = place.name
+            prefs[Keys.WEATHER_PLACE_LAT] = place.latitude
+            prefs[Keys.WEATHER_PLACE_LON] = place.longitude
+        }
+    }
+
+    /** Vuelve a usar el GPS del movil para el tiempo y las noticias locales. */
+    suspend fun clearWeatherPlace(context: Context) {
+        context.dataStore.edit { prefs ->
+            prefs.remove(Keys.WEATHER_PLACE_NAME)
+            prefs.remove(Keys.WEATHER_PLACE_LAT)
+            prefs.remove(Keys.WEATHER_PLACE_LON)
+        }
     }
 
     fun caregiverPinState(context: Context): Flow<CaregiverPinState> =

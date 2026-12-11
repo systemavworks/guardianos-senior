@@ -1,7 +1,9 @@
 package es.guardianos.senior.data
 
 import android.content.Context
+import androidx.room.migration.Migration
 import androidx.room.*
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 @Entity(tableName = "reminders")
@@ -16,7 +18,12 @@ data class ReminderEntity(
     val lastTriggeredDate: String? = null, // yyyy-MM-dd
     val requiresConfirmation: Boolean = true,
     val confirmedAt: Long? = null,
-    val missedCount: Int = 0
+    val missedCount: Int = 0,
+    /**
+     * Cita de un solo dia en formato yyyy-MM-dd. Si viene rellena, el aviso solo existe ese dia
+     * (una revision medica, una analitica) y no se repite cada semana.
+     */
+    val onDate: String? = null,
 )
 
 @Entity(tableName = "caregivers")
@@ -28,7 +35,9 @@ data class CaregiverEntity(
     val notifyFallDetection: Boolean = true,
     val notifyLowBattery: Boolean = false,
     val prefersSms: Boolean = true,
-    val isPrimary: Boolean = false
+    val isPrimary: Boolean = false,
+    /** Papel familiar ("Hija", "Médico"...): es la etiqueta que ve el mayor en LLAMAR. */
+    val relation: String = "",
 )
 
 @Entity(tableName = "shopping_items")
@@ -75,6 +84,7 @@ interface ReminderDao {
         WHERE hour = :hour
           AND minute = :minute
           AND substr(daysOfWeek, :dayIndex + 1, 1) = '1'
+          AND (onDate IS NULL OR onDate = :today)
           AND (lastTriggeredDate IS NULL OR lastTriggeredDate != :today)
         """
     )
@@ -110,8 +120,15 @@ interface CaregiverDao {
     @Query("SELECT * FROM caregivers WHERE isPrimary = 1 LIMIT 1")
     suspend fun getPrimary(): CaregiverEntity?
 
+    /** Lectura puntual para no volver a sembrar contactos que la familia ya borro. */
+    @Query("SELECT * FROM caregivers")
+    suspend fun getAllOnce(): List<CaregiverEntity>
+
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     suspend fun upsert(caregiver: CaregiverEntity)
+
+    @Query("DELETE FROM caregivers WHERE id = :id")
+    suspend fun deleteById(id: String)
 }
 
 @Dao
@@ -168,7 +185,7 @@ enum class ReminderType(val label: String) {
         CaregiverEntity::class,
         ShoppingItemEntity::class,
     ],
-    version = 2,
+    version = 3,
     exportSchema = false
 )
 abstract class SeniorDatabase : RoomDatabase() {
@@ -180,9 +197,23 @@ abstract class SeniorDatabase : RoomDatabase() {
 
     companion object {
         @Volatile private var INSTANCE: SeniorDatabase? = null
+
+        /**
+         * v2 -> v3: papel familiar en los contactos (LLAMAR) y citas de un solo dia en los avisos.
+         * Se hace con ALTER TABLE para no perder los recordatorios ni la familia ya guardados; el
+         * fallback destructivo queda solo para bases rotas de versiones antiguas.
+         */
+        private val MIGRATION_2_3 = object : Migration(2, 3) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE caregivers ADD COLUMN relation TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE reminders ADD COLUMN onDate TEXT")
+            }
+        }
+
         fun getInstance(context: Context): SeniorDatabase =
             INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(context, SeniorDatabase::class.java, "senior_db")
+                    .addMigrations(MIGRATION_2_3)
                     .fallbackToDestructiveMigration()
                     .build().also { INSTANCE = it }
             }

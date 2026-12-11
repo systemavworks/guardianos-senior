@@ -5,6 +5,26 @@ Todas las mejoras relevantes del proyecto se documentan aquí.
 ## [Unreleased]
 
 ### Added
+- LLAMAR (`CallActivity` + `CallScreen`): agenda de casa con el papel delante (hija, hijo, cuidador,
+  médico, vecino, otro), cuidador principal primero, 112 y marcador libre. El orden y las etiquetas
+  viven en `core/contacts/ContactDirectory` con tests JVM.
+- PREGUNTAR entiende «llama a mi hija» / «llama al médico»: resuelve el papel del contacto
+  (`VoiceCommands.parse(..., contactRoles)`) y sigue prefiriendo el nombre si se dice.
+- Ciudad del tiempo configurable (`PreferencesManager.WeatherPlace` + `PlaceSearch` con Geocoder):
+  la familia la fija en el panel y vale para el tiempo y las noticias; si no hay, se usa el GPS.
+- Noticias de la zona: titulares de la ciudad configurada delante de los nacionales (Google News
+  RSS por búsqueda), con pestaña MI ZONA / SOLO ESPAÑA.
+- AQUÍ ESTOY pide la posición de ahora (`PlaceLocator.current(fresh = true)`, GPS con 12 s), marca si
+  es reciente o la última conocida, informa del margen en metros y ofrece activar el GPS si está
+  apagado. PREGUNTAR usa la misma posición.
+- Citas de un solo día (`ReminderEntity.onDate`): se guardan con la fecha (AAAA-MM-DD), se programan
+  para ese día y no se repiten. El panel permite fecha libre o los botones Hoy / Mañana / Quitar.
+- El AYUDANTE enseña el plan completo del día ordenado por horas (hecho y pendiente), con botón para
+  añadir o cambiar avisos y una tarjeta que explica para qué sirve EMERGENCIA.
+- Migración Room 2 → 3 (`ALTER TABLE`) para `caregivers.relation` y `reminders.onDate`, sin perder
+  recordatorios ni contactos.
+- 12 tests JVM nuevos (7 en `core`: papeles de LLAMAR y voz por papel; 5 en `app`: citas de un día y
+  voz de la pantalla LLAMAR).
 - PREGUNTAR (`AskActivity` + `AskScreen`): diálogo por voz con el reconocedor del sistema (es-ES) y
   respuestas habladas para hora, fecha, tiempo, noticias, avisos de hoy, ubicación, «llama a
   \<nombre\>» y radio. Si no entiende la frase, lo dice en vez de inventar.
@@ -54,8 +74,17 @@ Todas las mejoras relevantes del proyecto se documentan aquí.
   avisos que no se envían.
 - Los paquetes `openjdk-21` de Debian/Ubuntu son solo JRE (sin `javac` ni `jlink`): el build usa
   `~/jdk21` (o `GUARDIANOS_JDK`) y avisa con un mensaje claro si no encuentra un JDK completo.
+- La tarjeta LLAMAR de la Home abre la lista de contactos (con el papel delante) en vez de marcar
+  solo al principal, y el botón LLAMAR del AYUDANTE lleva a la misma pantalla.
+- EMERGENCIA se explica en castellano: «Caídas: avisa al 112», aviso hablado al detectar el golpe y
+  botón PARAR en la notificación antes de llamar.
+- El panel añade los seis tipos de aviso (medicación, comida, cita, higiene, orientación, seguridad)
+  con marca del tipo elegido y el papel del contacto en la pestaña Familia.
 
 ### Fixed
+- El plan de ejemplo se volvía a sembrar en cada arranque: el "Cuidador principal" reaparecía aunque
+  la familia lo hubiera borrado y podía quitar el `isPrimary` de otro contacto. Ahora solo se siembra
+  en la primera instalación.
 - La radio mataba la app con `ForegroundServiceDidNotStartInTimeException`: el servicio se apagaba
   al arrancar (estado inicial "parado") antes de llamar a `startForeground`. Ahora hay estado `Idle`
   explícito y el servicio solo se apaga cuando había radio puesta.

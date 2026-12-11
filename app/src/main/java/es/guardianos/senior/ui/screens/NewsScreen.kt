@@ -1,6 +1,7 @@
 package es.guardianos.senior.ui.screens
 
 import android.content.Context
+import android.content.Intent
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
@@ -16,6 +17,7 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
@@ -23,14 +25,20 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.LifecycleResumeEffect
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import es.guardianos.senior.R
 import es.guardianos.senior.data.NewsClient
 import es.guardianos.senior.data.NewsHeadline
+import es.guardianos.senior.data.PreferencesManager
+import es.guardianos.senior.ui.CaregiverSettingsActivity
 import es.guardianos.senior.ui.components.SeniorScreenScaffold
+import es.guardianos.senior.ui.components.SeniorTabPill
 import es.guardianos.senior.ui.components.SeniorTile
 import es.guardianos.senior.ui.components.speakToSenior
 import es.guardianos.senior.ui.theme.SeniorPalette
 import es.guardianos.senior.ui.theme.SeniorShape
+import kotlinx.coroutines.flow.first
 
 /**
  * NOTICIAS: solo titulares, en letra grande y con la opcion de oirlos. Nada de enlaces ni de
@@ -41,19 +49,68 @@ fun NewsScreen(context: Context, onClose: () -> Unit) {
     val scope = rememberCoroutineScope()
     var headlines by remember { mutableStateOf<List<NewsHeadline>?>(null) }
     var loading by remember { mutableStateOf(true) }
-    var attempt by remember { mutableStateOf(0) }
+    var attempt by remember { mutableIntStateOf(0) }
+    var localMode by remember { mutableStateOf(true) }
+    var firstResume by remember { mutableStateOf(true) }
 
-    LaunchedEffect(attempt) {
+    val configured by PreferencesManager.weatherPlace(context)
+        .collectAsStateWithLifecycle(initialValue = null)
+
+    // Al volver del panel (donde se cambia la ciudad) se buscan otra vez las noticias.
+    LifecycleResumeEffect(Unit) {
+        if (firstResume) firstResume = false else attempt += 1
+        onPauseOrDispose { }
+    }
+
+    LaunchedEffect(attempt, localMode) {
         loading = true
-        headlines = NewsClient.load(perFeed = 3)
+        val place = if (localMode) PreferencesManager.weatherPlace(context).first()?.name else null
+        headlines = NewsClient.load(perFeed = 3, localPlace = place)
         loading = false
     }
 
     SeniorScreenScaffold(
         title = "NOTICIAS",
-        subtitle = "los titulares de hoy",
+        subtitle = if (localMode) "tu zona y España" else "los titulares de hoy",
         onBack = onClose,
     ) {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            SeniorTabPill(
+                label = "MI ZONA",
+                selected = localMode,
+                onClick = { localMode = true },
+            )
+            SeniorTabPill(
+                label = "SOLO ESPAÑA",
+                selected = !localMode,
+                onClick = { localMode = false },
+            )
+        }
+
+        if (localMode && configured == null) {
+            InfoCard(
+                title = "Aún no hay ciudad",
+                body = "La familia puede fijarla en el panel para ver primero las noticias de tu " +
+                    "zona. Mientras tanto se ven las de España.",
+            )
+            SeniorTile(
+                iconRes = R.drawable.ic_place,
+                label = "PONER MI CIUDAD",
+                caption = "en el panel de la familia",
+                topColor = SeniorPalette.MessageTeal,
+                bottomColor = SeniorPalette.MessageTealDeep,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(84.dp),
+                onClick = {
+                    context.startActivity(
+                        Intent(context, CaregiverSettingsActivity::class.java)
+                            .putExtra(CaregiverSettingsActivity.EXTRA_TAB, 1)
+                    )
+                },
+            )
+        }
+
         when {
             loading -> LoadingCard("Buscando las noticias…")
 
