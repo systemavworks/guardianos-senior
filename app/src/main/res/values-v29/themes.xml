@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+        Android 10 en adelante. Repite lo de values-v27 a proposito: cuando el sistema elige la
+        version de un estilo no mezcla carpetas, se queda con la mas especifica. Y apaga el contraste
+        automatico de las barras transparentes, que en Android 10+ pintaba un velo gris detras.
+    -->
+    <style name="Theme.GuardianOSSenior" parent="Theme.GuardianOSSenior.Base">
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="android:windowLightNavigationBar">true</item>
+        <item name="android:enforceStatusBarContrast">false</item>
+        <item name="android:enforceNavigationBarContrast">false</item>
+    </style>
+</resources>

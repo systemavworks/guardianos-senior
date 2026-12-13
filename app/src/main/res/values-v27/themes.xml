@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!--
+        Android 8.1 en adelante. La app es un launcher para mayores y no hay barra de estado del
+        sistema (el reloj y la fecha los pinta la propia pantalla): sin shortEdges, Android 11+
+        deja una banda negra arriba para no tapar la camara frontal y se veia fea.
+    -->
+    <style name="Theme.GuardianOSSenior" parent="Theme.GuardianOSSenior.Base">
+        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="android:windowLightNavigationBar">true</item>
+    </style>
+</resources>
