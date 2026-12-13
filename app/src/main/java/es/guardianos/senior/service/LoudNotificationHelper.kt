@@ -23,12 +23,38 @@ object LoudNotificationHelper {
     private const val CHANNEL_ID = "loud_alerts"
     private const val QUIET_CHANNEL_ID = "quiet_alerts"
 
-    fun sendLoudAlert(context: Context, title: String, message: String, type: String, silent: Boolean = false) {
+    /**
+     * Publica el aviso.
+     *
+     * Con [fullScreenIntent] la pantalla de confirmacion se abre sola cuando el movil esta bloqueado
+     * o con la pantalla apagada. Es la unica forma que tienen un receptor y un worker de abrir una
+     * actividad desde segundo plano: `startActivity` ahi se descarta sin avisar desde Android 10.
+     * Si el mayor tiene el movil en la mano, el sistema enseña el aviso arriba y no le tapa lo que
+     * estaba haciendo.
+     */
+    fun sendLoudAlert(
+        context: Context,
+        title: String,
+        message: String,
+        type: String,
+        silent: Boolean = false,
+        fullScreenIntent: Intent? = null,
+    ) {
         if (!silent) {
             val audioManager = context.getSystemService(Context.AUDIO_SERVICE) as AudioManager
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && audioManager.isWiredHeadsetOn) {
                 audioManager.setStreamVolume(AudioManager.STREAM_ALARM, audioManager.getStreamMaxVolume(AudioManager.STREAM_ALARM), 0)
             }
+        }
+
+        val notificationId = type.hashCode()
+        val promptIntent = fullScreenIntent?.let { intent ->
+            PendingIntent.getActivity(
+                context,
+                notificationId,
+                intent,
+                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            )
         }
 
         val builder = NotificationCompat.Builder(
@@ -38,7 +64,22 @@ object LoudNotificationHelper {
             .setSmallIcon(R.drawable.ic_emergency)
             .setContentTitle(title)
             .setContentText(message)
-            .setContentIntent(PendingIntent.getActivity(context, 0, Intent(context, MainActivity::class.java), PendingIntent.FLAG_IMMUTABLE))
+            .setStyle(NotificationCompat.BigTextStyle().bigText(message))
+            .setContentIntent(
+                promptIntent ?: PendingIntent.getActivity(
+                    context,
+                    0,
+                    Intent(context, MainActivity::class.java),
+                    PendingIntent.FLAG_IMMUTABLE
+                )
+            )
+
+        if (promptIntent != null) {
+            // Tocar el aviso lleva a confirmarlo, y con el movil bloqueado se abre directamente.
+            builder
+                .setFullScreenIntent(promptIntent, true)
+                .setVisibility(NotificationCompat.VISIBILITY_PUBLIC)
+        }
 
         if (silent) {
             builder
@@ -55,7 +96,7 @@ object LoudNotificationHelper {
         }
 
         val manager = context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
-        manager.notify(type.hashCode(), builder.build())
+        manager.notify(notificationId, builder.build())
     }
 
     fun initChannel(context: Context) {
