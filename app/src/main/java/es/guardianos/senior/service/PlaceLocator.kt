@@ -111,8 +111,15 @@ object PlaceLocator {
                 }
                 continuation.invokeOnCancellation { manager.removeUpdates(listener) }
                 providers.forEach { provider ->
-                    runCatching {
+                    // Se captura SecurityException de forma explicita: hasPermission() ya se ha
+                    // mirado, pero el permiso puede retirarse entre la comprobacion y la llamada
+                    // (la familia lo quita desde los ajustes con la app en marcha).
+                    try {
                         manager.requestLocationUpdates(provider, 0L, 0f, listener, Looper.getMainLooper())
+                    } catch (e: SecurityException) {
+                        // Sin permiso no hay posicion nueva: queda la ultima conocida.
+                    } catch (e: IllegalArgumentException) {
+                        // Algun movil no tiene ese proveedor aunque diga que si.
                     }
                 }
             }
@@ -123,7 +130,13 @@ object PlaceLocator {
         if (!hasPermission(context)) return null
         val manager = context.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
         return PROVIDERS.mapNotNull { provider ->
-            runCatching { manager.getLastKnownLocation(provider) }.getOrNull()
+            try {
+                manager.getLastKnownLocation(provider)
+            } catch (e: SecurityException) {
+                null
+            } catch (e: IllegalArgumentException) {
+                null
+            }
         }.maxByOrNull { it.time }
     }
 

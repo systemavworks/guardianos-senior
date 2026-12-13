@@ -1,5 +1,6 @@
 package es.guardianos.senior.service
 
+import android.os.Build
 import android.telecom.Call
 import android.telecom.CallScreeningService
 import es.guardianos.senior.core.calls.CallGuard
@@ -29,9 +30,16 @@ class CallGuardService : CallScreeningService() {
         val response = CallResponse.Builder()
             .setDisallowCall(decision.block)
             .setRejectCall(false)
-            .setSilenceCall(decision.block)
             .setSkipCallLog(false)
             .setSkipNotification(decision.block)
+            .apply {
+                // SilenceCall llega en Android 10, que es tambien la primera version con rol de
+                // filtrado de llamadas: en Android 8 y 9 este servicio no llega a usarse nunca, pero
+                // llamar al metodo sin comprobarlo reventaba con NoSuchMethodError.
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    setSilenceCall(decision.block)
+                }
+            }
             .build()
         respondToCall(callDetails, response)
 
