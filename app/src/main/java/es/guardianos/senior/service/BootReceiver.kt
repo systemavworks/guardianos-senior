@@ -3,6 +3,8 @@ package es.guardianos.senior.service
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import androidx.core.content.ContextCompat
+import es.guardianos.senior.data.PreferencesManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -30,6 +32,16 @@ class BootReceiver : BroadcastReceiver() {
                         MemoryReminderWorker.rescheduleAll(appContext)
                         // Las alarmas del modo tranquilo tambien se pierden al apagar el movil.
                         QuietHoursManager.sync(appContext)
+                        // Y la vigilancia de caidas: si estaba encendida, se vuelve a encender. Un
+                        // mayor que reinicia el movil no puede quedarse sin proteccion sin saberlo.
+                        if (PreferencesManager.fallWatchEnabledNow(appContext)) {
+                            runCatching {
+                                ContextCompat.startForegroundService(
+                                    appContext,
+                                    Intent(appContext, FallDetectionService::class.java),
+                                )
+                            }
+                        }
                     } catch (e: Exception) {
                         // Un fallo al reprogramar no debe tumbar el receptor.
                         android.util.Log.w("BootReceiver", "No se pudieron reprogramar los recordatorios", e)

@@ -84,6 +84,13 @@ object PreferencesManager {
         val CALL_GUARD_ALLOWED = stringSetPreferencesKey("call_guard_allowed")
         val CALL_GUARD_LAST_NUMBER = stringPreferencesKey("call_guard_last_number")
         val CALL_GUARD_LAST_AT = longPreferencesKey("call_guard_last_at")
+
+        /**
+         * Vigilancia de caidas encendida. Se guarda para que la pantalla de inicio no diga
+         * "VIGILANCIA ACTIVA" cuando el servicio ya no esta (ni al reves) y para volver a encenderla
+         * tras un reinicio del movil.
+         */
+        val FALL_WATCH_ENABLED = booleanPreferencesKey("fall_watch_enabled")
     }
 
     fun autoAnswer(context: Context): Flow<Boolean> =
@@ -295,5 +302,19 @@ object PreferencesManager {
         blockHidden = this[Keys.CALL_GUARD_BLOCK_HIDDEN] ?: true,
         allowedNumbers = this[Keys.CALL_GUARD_ALLOWED] ?: emptySet(),
     )
+
+    // --- Vigilancia de caidas -------------------------------------------------------------------
+
+    /** True si el mayor tiene la vigilancia de caidas encendida (lo pinta la pantalla de inicio). */
+    fun fallWatchEnabled(context: Context): Flow<Boolean> =
+        context.dataStore.data.map { prefs -> prefs[Keys.FALL_WATCH_ENABLED] ?: false }
+
+    /** Lectura puntual para el arranque: si toca volver a encender el servicio. */
+    suspend fun fallWatchEnabledNow(context: Context): Boolean =
+        context.dataStore.data.first()[Keys.FALL_WATCH_ENABLED] ?: false
+
+    suspend fun setFallWatchEnabled(context: Context, enabled: Boolean) {
+        context.dataStore.edit { prefs -> prefs[Keys.FALL_WATCH_ENABLED] = enabled }
+    }
 }
 

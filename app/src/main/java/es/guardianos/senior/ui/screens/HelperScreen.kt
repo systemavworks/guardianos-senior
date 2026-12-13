@@ -456,9 +456,10 @@ private fun HelperEmergencyCard() {
                     color = MaterialTheme.colorScheme.onSurface,
                 )
                 Text(
-                    text = "Si mantienes pulsado el botón rojo, el móvil vigila las caídas. " +
-                        "Si nota un golpe, te avisa en voz alta y, si no lo paras, llama al 112. " +
-                        "Toca otra vez para apagarlo.",
+                    text = "Si mantienes pulsado el botón rojo, el móvil te pregunta si estás bien " +
+                        "y avisa a tu familia y al 112. También vigila las caídas: si nota un golpe, " +
+                        "te avisa en voz alta y, si no lo paras, avisa a tu familia y llama al 112. " +
+                        "Para dejar de vigilar, pulsa DEJAR DE VIGILAR en el aviso de arriba.",
                     style = MaterialTheme.typography.bodyMedium,
                     color = MaterialTheme.colorScheme.onSurfaceVariant,
                 )

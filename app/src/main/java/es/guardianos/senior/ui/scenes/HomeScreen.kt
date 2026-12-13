@@ -23,9 +23,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -39,7 +37,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
 import es.guardianos.senior.R
 import es.guardianos.senior.data.CaregiverViewModel
+import es.guardianos.senior.data.PreferencesManager
 import es.guardianos.senior.data.ReminderEntity
+import es.guardianos.senior.service.EmergencyDispatcher
+import es.guardianos.senior.service.EmergencyKind
 import es.guardianos.senior.service.FallDetectionService
 import es.guardianos.senior.ui.AskActivity
 import es.guardianos.senior.ui.CallActivity
@@ -77,7 +78,11 @@ fun HomeScreen(
     // Depende del reloj: un aviso confirmado o que ya ha pasado deja de anunciarse.
     val nextReminder = remember(reminders, now) { nextReminderToday(reminders, now) }
 
-    var isPanicActive by remember { mutableStateOf(false) }
+    // El estado sale de las preferencias, no de un `remember` local: si el servicio se cae o el
+    // movil se reinicia, el boton no sigue diciendo "VIGILANCIA ACTIVA" mintiendo.
+    val fallWatchOn by PreferencesManager.fallWatchEnabled(context).collectAsStateWithLifecycle(
+        initialValue = FallDetectionService.isRunning,
+    )
 
     Column(
         modifier = Modifier
@@ -171,16 +176,21 @@ fun HomeScreen(
         }
 
         EmergencyButton(
-            active = isPanicActive,
+            active = fallWatchOn,
             onClick = {
-                if (!isPanicActive) {
+                if (!fallWatchOn) {
+                    // La vigilancia de caidas se queda encendida tambien despues del SOS.
                     context.startForegroundService(Intent(context, FallDetectionService::class.java))
-                    isPanicActive = true
-                } else {
-                    // Segundo toque = arrepentirse: se apaga la vigilancia sin reiniciar el movil.
-                    context.stopService(Intent(context, FallDetectionService::class.java))
-                    isPanicActive = false
                 }
+                // En una emergencia no se espera a que el movil note un golpe: se abre la pantalla
+                // de ayuda con 15 segundos para arrepentirse (ver EmergencyActivity).
+                context.startActivity(
+                    EmergencyDispatcher.activityIntent(
+                        context = context,
+                        kind = EmergencyKind.PERSONAL,
+                        skipCountdown = false,
+                    )
+                )
             },
         )
 
@@ -286,12 +296,12 @@ private fun ClockBadge(now: Calendar) {
 @Composable
 private fun EmergencyButton(active: Boolean, onClick: () -> Unit) {
     val label = if (active) "VIGILANCIA ACTIVA" else "EMERGENCIA"
-    val caption = if (active) "Toca para parar" else "Caídas: avisa al 112"
+    val caption = if (active) "Toca para pedir ayuda" else "Avisa al 112 y a tu familia"
     SeniorTapSurface(
         contentDescription = if (active) {
-            "Vigilancia de caídas activa. Toca para parar"
+            "Vigilancia de caídas activa. Toca para pedir ayuda"
         } else {
-            "EMERGENCIA: mantén pulsado para vigilar las caídas y avisar al 112"
+            "EMERGENCIA: pide ayuda al 112 y avisa a tu familia"
         },
         color = SeniorPalette.DangerRed,
         brush = if (active) {
