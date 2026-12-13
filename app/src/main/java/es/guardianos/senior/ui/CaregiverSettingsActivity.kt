@@ -210,6 +210,9 @@ private fun CaregiverSettingsRoute(
     val requestSmsPermission = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { }
+    val requestCallPermission = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestPermission()
+    ) { }
     val requestNotificationsPermission = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.RequestPermission()
     ) { }
@@ -217,6 +220,13 @@ private fun CaregiverSettingsRoute(
     val smsGranted = ContextCompat.checkSelfPermission(
         context,
         Manifest.permission.SEND_SMS
+    ) == PackageManager.PERMISSION_GRANTED
+
+    // Sin permiso de llamada el movil solo puede abrir el marcador con el 112 escrito: en una
+    // emergencia el mayor tendria que pulsar LLAMAR el mismo. Con el permiso, marca solo.
+    val callGranted = ContextCompat.checkSelfPermission(
+        context,
+        Manifest.permission.CALL_PHONE
     ) == PackageManager.PERMISSION_GRANTED
 
     val notificationsGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -232,7 +242,13 @@ private fun CaregiverSettingsRoute(
     var selectedTab by remember { mutableIntStateOf(initialTab.coerceIn(0, caregiverTabs.lastIndex)) }
 
     val pendingShoppingCount = shopping.count { !it.bought }
-    val secureReadinessScore = listOf(smsGranted, notificationsGranted).count { it } / 2f
+
+    // Quien recibiria el SMS si el mayor pide ayuda ahora mismo. Sin nadie marcado, la app no
+    // puede avisar a la familia aunque tenga el permiso: el panel tiene que decirlo.
+    val emergencyContacts = caregivers.filter { it.notifyFallDetection && it.phone.isNotBlank() }
+    val emergencyReady = emergencyContacts.isNotEmpty() && smsGranted
+    val secureReadinessScore =
+        listOf(smsGranted, notificationsGranted, callGranted, emergencyReady).count { it } / 4f
 
     LazyColumn(
         modifier = Modifier
@@ -324,9 +340,19 @@ private fun CaregiverSettingsRoute(
                         trackColor = Color(0xFF2F5D8A)
                     )
                     Text(
-                        if (secureReadinessScore >= 1f) "Sistema preparado para alertas" else "Faltan permisos para alertas completas",
+                        if (secureReadinessScore >= 1f) "Sistema preparado para alertas" else "Faltan permisos o familia para alertas completas",
                         color = Color.White,
                         style = MaterialTheme.typography.bodyLarge
+                    )
+                    Text(
+                        if (emergencyContacts.isEmpty()) {
+                            "Emergencias: nadie marcado. Marca al menos un contacto en Familia."
+                        } else {
+                            "Emergencias: aviso por SMS a " +
+                                emergencyContacts.joinToString(", ") { it.name } + "."
+                        },
+                        color = Color(0xFFCFE3F5),
+                        style = MaterialTheme.typography.bodyMedium
                     )
                 }
             }
@@ -502,6 +528,22 @@ private fun CaregiverSettingsRoute(
                         }
                     }) {
                         Text(if (smsGranted) "SMS listo" else "Conceder SMS")
+                    }
+
+                    Text("Llamadas: ${if (callGranted) "Concedido" else "Pendiente"}")
+                    if (!callGranted) {
+                        Text(
+                            "Sin este permiso la emergencia abre el marcador con el 112 escrito: " +
+                                "el mayor tiene que pulsar LLAMAR.",
+                            fontSize = 14.sp
+                        )
+                    }
+                    SeniorActionButton(onClick = {
+                        if (!callGranted) {
+                            requestCallPermission.launch(Manifest.permission.CALL_PHONE)
+                        }
+                    }) {
+                        Text(if (callGranted) "Llamadas listas" else "Conceder llamadas")
                     }
 
                     Text("Notificaciones: ${if (notificationsGranted) "Concedido" else "Pendiente"}")
@@ -1070,21 +1112,35 @@ private fun CaregiverSettingsRoute(
                     }
 
                     caregivers.forEach { caregiver ->
-                        Row(
+                        Column(
                             modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
                         ) {
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    "${ContactDirectory.canonicalRelation(caregiver.relation)}: ${caregiver.name}" +
-                                        (if (caregiver.isPrimary) "  [Principal]" else ""),
-                                    fontSize = if (guidedMode) 20.sp else 16.sp
-                                )
-                                Text(caregiver.phone, fontSize = 14.sp)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        "${ContactDirectory.canonicalRelation(caregiver.relation)}: ${caregiver.name}" +
+                                            (if (caregiver.isPrimary) "  [Principal]" else ""),
+                                        fontSize = if (guidedMode) 20.sp else 16.sp
+                                    )
+                                    Text(caregiver.phone, fontSize = 14.sp)
+                                }
+                                SeniorActionButton(onClick = { vm.deleteCaregiver(caregiver.id) }) {
+                                    Text("Borrar")
+                                }
                             }
-                            SeniorActionButton(onClick = { vm.deleteCaregiver(caregiver.id) }) {
-                                Text("Borrar")
+                            Row(verticalAlignment = Alignment.CenterVertically) {
+                                Checkbox(
+                                    checked = caregiver.notifyFallDetection,
+                                    onCheckedChange = { notify ->
+                                        vm.setCaregiverNotifyFall(caregiver.id, notify)
+                                    }
+                                )
+                                Text("Avisar en emergencias (SMS)", fontSize = 14.sp)
                             }
                         }
                     }

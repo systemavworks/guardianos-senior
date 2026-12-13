@@ -138,6 +138,18 @@ class CaregiverViewModel(application: Application) : AndroidViewModel(applicatio
         viewModelScope.launch { caregiverDao.deleteById(id) }
     }
 
+    /**
+     * La familia decide a quien se avisa en una emergencia. Se lee la lista de la base y no la del
+     * `StateFlow` porque el panel puede pulsar la casilla antes de que llegue la primera emision.
+     */
+    fun setCaregiverNotifyFall(id: String, notify: Boolean) {
+        if (id.isBlank()) return
+        viewModelScope.launch {
+            val caregiver = caregiverDao.getAllOnce().firstOrNull { it.id == id } ?: return@launch
+            caregiverDao.upsert(caregiver.copy(notifyFallDetection = notify))
+        }
+    }
+
     fun addShoppingItem(name: String, quantity: String) {
         if (name.isBlank()) return
         viewModelScope.launch {
