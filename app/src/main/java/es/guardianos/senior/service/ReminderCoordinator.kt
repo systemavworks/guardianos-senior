@@ -75,6 +75,13 @@ object ReminderCoordinator {
         }
     }
 
+    /**
+     * Codigo de peticion del aviso pospuesto. Tiene que ser distinto del de la ocurrencia
+     * programada: con el mismo, "recordarmelo en 15 minutos" sustituia la alarma de mañana y el
+     * aviso se quedaba sin programar.
+     */
+    private fun snoozeRequestCode(reminderId: String): Int = ("snooze:$reminderId").hashCode()
+
     suspend fun snoozeReminder(context: Context, reminderId: String, minutes: Int = 15) {
         if (reminderId.isBlank()) return
         val dao = SeniorDatabase.getInstance(context).reminderDao()
@@ -84,7 +91,7 @@ object ReminderCoordinator {
         val message = reminder.content
         val pendingIntent = PendingIntent.getBroadcast(
             context,
-            reminder.id.hashCode(),
+            snoozeRequestCode(reminder.id),
             reminderAlarmIntent(context, reminder.id, title, message),
             PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
         )

@@ -4,14 +4,16 @@ import android.app.AlarmManager
 import android.app.PendingIntent
 import android.content.Context
 import androidx.work.*
+import es.guardianos.senior.core.reminders.NextOccurrence
+import es.guardianos.senior.core.reminders.ReminderSpec
 import es.guardianos.senior.data.*
 import es.guardianos.senior.data.SeniorDatabase
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.time.LocalDateTime
+import java.time.ZoneId
 import java.time.format.DateTimeFormatter
-import java.util.Calendar
 import java.util.Locale
 import java.util.concurrent.TimeUnit
 
@@ -23,19 +25,26 @@ class MemoryReminderWorker(
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val db = SeniorDatabase.getInstance(applicationContext)
         val dao = db.reminderDao()
-        val now = Calendar.getInstance()
-        val currentHour = now.get(Calendar.HOUR_OF_DAY)
-        val currentMin = now.get(Calendar.MINUTE)
+        val now = LocalDateTime.now()
+        val nowMinute = now.hour * 60 + now.minute
         val today = ReminderCoordinator.todayIsoDate()
         val dayIndex = ReminderCoordinator.dayIndexMondayFirst()
 
         // Modo tranquilo: el aviso sigue apareciendo, pero ni suena ni habla (misa, medico, siesta).
         val quiet = QuietHoursManager.isQuietNow(applicationContext)
 
-        val dueReminders = dao.getPendingReminders(currentHour, currentMin, dayIndex, today)
+        // Red de seguridad de la alarma exacta: tambien coge los avisos que se quedaron sin sonar
+        // (el movil estaba apagado, se cerro la app a la fuerza). Con el retraso acotado, no todos.
+        val dueReminders = dao.getDueReminders(nowMinute, CATCH_UP_MINUTES, dayIndex, today)
         dueReminders.forEach { reminder ->
             val title = "RECUERDO: ${reminder.type.label}"
-            val message = reminder.content
+            val message = lateMessage(reminder, nowMinute)
+            val prompt = ReminderCoordinator.reminderPromptIntent(
+                context = applicationContext,
+                reminderId = reminder.id,
+                title = title,
+                message = message
+            )
 
             LoudNotificationHelper.sendLoudAlert(
                 context = applicationContext,
@@ -43,21 +52,15 @@ class MemoryReminderWorker(
                 message = message,
                 type = "reminder_${reminder.id}",
                 silent = quiet,
+                fullScreenIntent = prompt,
             )
             if (!quiet) {
                 CompanionSpeaker.initialize(applicationContext)
                 CompanionSpeaker.speak(message)
             }
             dao.markTriggeredToday(reminder.id, today)
-
-            applicationContext.startActivity(
-                ReminderCoordinator.reminderPromptIntent(
-                    context = applicationContext,
-                    reminderId = reminder.id,
-                    title = title,
-                    message = message
-                )
-            )
+            // Si el aviso lo ha salvado este chequeo, la alarma de mañana tambien falta: se repone.
+            scheduleExact(applicationContext, reminder)
             
             // Reorientación temporal si es Alzheimer
             if (reminder.type == ReminderType.REORIENTATION) {
@@ -75,7 +78,7 @@ class MemoryReminderWorker(
         }
 
         // Aviso diario de lista de compra (18:00) si hay pendientes.
-        if (currentHour == 18 && currentMin in 0..14) {
+        if (now.hour == 18 && now.minute in 0..14) {
             val digestAlreadySent = db.auditDao().countByTypeAndDetails("SHOPPING_DIGEST", today) > 0
             if (!digestAlreadySent) {
                 val pendingShopping = db.shoppingDao().getPendingNow(3)
@@ -105,13 +108,36 @@ class MemoryReminderWorker(
         Result.success()
     }
 
+    /**
+     * Si el aviso se coge con retraso (el movil estaba apagado, la alarma se perdio), el mayor tiene
+     * que entender por que le avisan de la pastilla de las 9 a las 10 y no pensar que la app se ha
+     * vuelto loca.
+     */
+    private fun lateMessage(reminder: ReminderEntity, nowMinute: Int): String {
+        val lateMinutes = nowMinute - (reminder.hour * 60 + reminder.minute)
+        if (lateMinutes < LATE_MARKER_MINUTES) return reminder.content
+        return String.format(
+            Locale.getDefault(),
+            "Pendiente desde las %02d:%02d. %s",
+            reminder.hour,
+            reminder.minute,
+            reminder.content,
+        )
+    }
+
     companion object {
+        /** Un aviso perdido se recupera si no han pasado mas de estos minutos. */
+        private const val CATCH_UP_MINUTES = 90
+
+        /** Retraso a partir del cual el aviso dice desde que hora estaba pendiente. */
+        private const val LATE_MARKER_MINUTES = 10
+
         fun scheduleDaily(context: Context) {
+            // Sin "bateria no baja": justo cuando queda poca bateria es cuando mas falta hace que el
+            // aviso de la pastilla siga sonando.
             val workRequest = PeriodicWorkRequestBuilder<MemoryReminderWorker>(
                 15, TimeUnit.MINUTES // Chequea cada 15min
-            )
-            .setConstraints(Constraints.Builder().setRequiresBatteryNotLow(true).build())
-            .build()
+            ).build()
             WorkManager.getInstance(context).enqueueUniquePeriodicWork(
                 "daily_reminders",
                 ExistingPeriodicWorkPolicy.KEEP,
@@ -119,7 +145,16 @@ class MemoryReminderWorker(
             )
         }
 
+        /**
+         * Deja programada la proxima vez que toca este aviso. Devuelve true si la alarma es exacta.
+         *
+         * Se llama al crear o editar el aviso, al arrancar el movil y, sobre todo, cada vez que el
+         * aviso suena: una alarma del sistema es de un solo uso, asi que sin reponerla aqui un aviso
+         * diario sonaba una vez y no volvia hasta reiniciar el movil.
+         */
         fun scheduleExact(context: Context, reminder: ReminderEntity): Boolean {
+            val next = NextOccurrence.next(reminder.toSpec(), LocalDateTime.now()) ?: return false
+            val triggerAt = next.atZone(ZoneId.systemDefault()).toInstant().toEpochMilli()
             val title = "RECUERDO: ${reminder.type.label}"
             val message = reminder.content
             val pendingIntent = PendingIntent.getBroadcast(
@@ -128,26 +163,16 @@ class MemoryReminderWorker(
                 ReminderCoordinator.reminderAlarmIntent(context, reminder.id, title, message),
                 PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
             )
-            // A la hora exacta, sin segundos ni milisegundos heredados del momento del alta.
-            val now = Calendar.getInstance()
-            val trigger = Calendar.getInstance().apply {
-                set(Calendar.HOUR_OF_DAY, reminder.hour)
-                set(Calendar.MINUTE, reminder.minute)
-                set(Calendar.SECOND, 0)
-                set(Calendar.MILLISECOND, 0)
-            }
-            val oneOff = reminder.onDate?.let { raw ->
-                runCatching { LocalDate.parse(raw) }.getOrNull()
-            }
-            if (oneOff != null) {
-                // Cita de un solo dia: a esa fecha exacta. Si ya paso no se programa nada.
-                trigger.set(oneOff.year, oneOff.monthValue - 1, oneOff.dayOfMonth)
-                if (!trigger.after(now)) return false
-            } else if (trigger.before(now)) {
-                trigger.add(Calendar.DATE, 1)
-            }
-            return AlarmScheduler.scheduleAt(context, trigger.timeInMillis, pendingIntent)
+            return AlarmScheduler.scheduleAt(context, triggerAt, pendingIntent)
         }
+
+        /** Traduce la fila guardada a la regla pura que calcula la proxima ocurrencia. */
+        private fun ReminderEntity.toSpec(): ReminderSpec = ReminderSpec(
+            hour = hour,
+            minute = minute,
+            daysOfWeek = daysOfWeek,
+            onDate = onDate?.let { raw -> runCatching { LocalDate.parse(raw) }.getOrNull() },
+        )
 
         /**
          * Tras un arranque o una actualizacion: vuelve a poner la alarma de cada recordatorio y el

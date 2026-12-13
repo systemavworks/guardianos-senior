@@ -78,17 +78,30 @@ interface ReminderDao {
     @Query("SELECT * FROM reminders")
     suspend fun getAllOnce(): List<ReminderEntity>
 
+    /**
+     * Avisos de hoy que ya toca pasar y no se han avisado todavia.
+     *
+     * La alarma exacta los dispara a su hora; esta consulta es la red de seguridad del chequeo
+     * periodico (un reinicio, una actualizacion, una alarma que el sistema se ha comido).
+     * [maxLateMinutes] acota el retraso: mejor no avisar que soltar a las seis de la tarde la
+     * pastilla de las nueve.
+     */
     @Query(
         """
         SELECT * FROM reminders
-        WHERE hour = :hour
-          AND minute = :minute
-          AND substr(daysOfWeek, :dayIndex + 1, 1) = '1'
+        WHERE substr(daysOfWeek, :dayIndex + 1, 1) = '1'
           AND (onDate IS NULL OR onDate = :today)
           AND (lastTriggeredDate IS NULL OR lastTriggeredDate != :today)
+          AND (hour * 60 + minute) <= :nowMinute
+          AND (hour * 60 + minute) >= :nowMinute - :maxLateMinutes
         """
     )
-    suspend fun getPendingReminders(hour: Int, minute: Int, dayIndex: Int, today: String): List<ReminderEntity>
+    suspend fun getDueReminders(
+        nowMinute: Int,
+        maxLateMinutes: Int,
+        dayIndex: Int,
+        today: String,
+    ): List<ReminderEntity>
 
     @Query("UPDATE reminders SET lastTriggeredDate = :today WHERE id = :id")
     suspend fun markTriggeredToday(id: String, today: String)
@@ -186,7 +199,9 @@ enum class ReminderType(val label: String) {
         ShoppingItemEntity::class,
     ],
     version = 3,
-    exportSchema = false
+    // El esquema de cada version se guarda en app/schemas: sin el no se puede escribir una migracion
+    // con garantias ni probarla en un emulador.
+    exportSchema = true
 )
 abstract class SeniorDatabase : RoomDatabase() {
     abstract fun reminderDao(): ReminderDao
@@ -214,7 +229,8 @@ abstract class SeniorDatabase : RoomDatabase() {
             INSTANCE ?: synchronized(this) {
                 INSTANCE ?: Room.databaseBuilder(context, SeniorDatabase::class.java, "senior_db")
                     .addMigrations(MIGRATION_2_3)
-                    .fallbackToDestructiveMigration()
+                    // Sin fallback destructivo: si algun dia falta una migracion, el fallo tiene que
+                    // salir en los tests y no borrarle a la familia los avisos y los contactos.
                     .build().also { INSTANCE = it }
             }
     }
