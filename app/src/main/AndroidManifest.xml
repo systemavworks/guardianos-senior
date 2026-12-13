@@ -17,6 +17,12 @@
     <uses-permission android:name="android.permission.WAKE_LOCK" />
     <uses-permission android:name="android.permission.VIBRATE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!--
+        Aviso de medicacion a pantalla completa: la pantalla de confirmacion tiene que abrirse con
+        el movil bloqueado o con la pantalla apagada. Desde Android 14 hay que declararlo; como el
+        aviso es de categoria ALARM, el sistema lo concede sin pedirle nada al mayor.
+    -->
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />
     <uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />
     <!-- Modo tranquilo: el movil solo deja cambiar el tono de llamada con este permiso de politica. -->
@@ -77,6 +83,20 @@
             android:name=".ui.ReminderPromptActivity"
             android:excludeFromRecents="true"
             android:exported="false"
+            android:showWhenLocked="true"
+            android:turnScreenOn="true"
+            android:theme="@style/Theme.GuardianOSSenior" />
+
+        <!--
+            Pantalla de emergencia: avisa a la familia y marca el 112. Se abre con el movil
+            bloqueado (pantalla completa desde el aviso de caidas) y desde el boton rojo.
+        -->
+        <activity
+            android:name=".ui.EmergencyActivity"
+            android:excludeFromRecents="true"
+            android:exported="false"
+            android:launchMode="singleTop"
+            android:screenOrientation="portrait"
             android:showWhenLocked="true"
             android:turnScreenOn="true"
             android:theme="@style/Theme.GuardianOSSenior" />

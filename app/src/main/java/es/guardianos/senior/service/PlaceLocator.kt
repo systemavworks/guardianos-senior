@@ -49,14 +49,20 @@ object PlaceLocator {
         LocationManager.PASSIVE_PROVIDER,
     )
 
-    suspend fun current(context: Context, fresh: Boolean = false): PlaceInfo? =
+    suspend fun current(
+        context: Context,
+        fresh: Boolean = false,
+        geocode: Boolean = true,
+    ): PlaceInfo? =
         withContext(Dispatchers.IO) {
             val freshFix = if (fresh) freshLocation(context) else null
             val location = freshFix ?: lastKnownLocation(context) ?: return@withContext null
             PlaceInfo(
                 latitude = location.latitude,
                 longitude = location.longitude,
-                address = addressOf(context, location.latitude, location.longitude),
+                // En una emergencia se pide sin geocodificar: el enlace al mapa basta y la
+                // direccion puede tardar segundos en llegar.
+                address = if (geocode) addressOf(context, location.latitude, location.longitude) else null,
                 fresh = freshFix != null,
                 accuracyMeters = location.accuracy.takeIf { freshFix != null && it > 0f },
             )

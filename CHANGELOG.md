@@ -5,6 +5,21 @@ Todas las mejoras relevantes del proyecto se documentan aquí.
 ## [Unreleased]
 
 ### Added
+- Emergencia de verdad (`EmergencyActivity` + `EmergencyDispatcher`): el botón rojo ya no se queda en
+  encender la vigilancia. Pide ayuda con 15 segundos para arrepentirse, avisa a la familia por SMS
+  (con enlace a la ubicación) y marca el 112. El 112 no llegaba a marcarse nunca porque `startActivity`
+  desde un servicio se descarta desde Android 10; ahora lo abre una actividad a pantalla completa,
+  también con el móvil bloqueado.
+- `CaregiverEntity.notifyFallDetection` se usa por fin: casilla «Avisar en emergencias (SMS)» por
+  contacto en la pestaña Familia, y el panel dice a quién se avisaría o que no hay nadie marcado.
+- La vigilancia de caídas no se apaga al avisar (enfriamiento de 60 s para no repetir con cada
+  bache), vuelve sola tras reiniciar el móvil, y el botón de inicio deja de mentir: su estado sale de
+  las preferencias. El aviso permanente ofrece ESTOY BIEN (parar el aviso) y DEJAR DE VIGILAR.
+- Cada emergencia queda en `audit_logs` (a quién se avisó, si el SMS salió y si el 112 se abrió), que
+  la familia puede exportar desde el panel.
+- Reglas puras nuevas en `core`: `EmergencyEscalation` (a quién se avisa, ruta al 112 según permisos y
+  textos honestos con o sin ubicación) con 14 tests JVM (112 en `core` en total).
+- 4 tests de UI de la pantalla de emergencia (Compose) y 3 de instrumentación del plan de aviso.
 - Modo tranquilo («silencio automático»): ventanas con nombre, días y horas —también de un día para
   otro, como de 23:00 a 08:00— que ponen el móvil en silencio y devuelven el tono que había al
   terminar. Se configuran en el panel (Ajustes), se aplican con una alarma exacta más los cambios de
