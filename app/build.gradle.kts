@@ -49,13 +49,9 @@ android {
         buildConfig = true
     }
 
-    lint {
-        // La deuda que ya habia (permisos de ubicacion, atributos de tema por encima de minSdk y
-        // features de telefonia) queda congelada aqui para que el CI pueda nacer verde. Cualquier
-        // error NUEVO sigue rompiendo el build; los 9 congelados se pagan en los PR de UX y de
-        // tecnica.
-        baseline = file("lint-baseline.xml")
-    }
+    // Sin baseline de lint. Los 9 errores que estaban congelados (permiso de ubicacion sin
+    // comprobar en PlaceLocator, 4 atributos de tema por encima de minSdk y 2 permisos de telefonia
+    // sin declarar como opcionales) estan arreglados de verdad: cualquier error nuevo rompe el build.
 }
 
 // Room escribe aqui el esquema JSON de cada version de la base de datos. Se versiona en el repo para

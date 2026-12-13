@@ -35,6 +35,14 @@
     <uses-feature
         android:name="android.hardware.camera.any"
         android:required="false" />
+    <!--
+        CALL_PHONE y SEND_SMS no obligan a tener telefono: en una tablet o un Chromebook la app
+        sigue sirviendo (recados, fotos, radio, ubicacion) y la emergencia cae al marcador del
+        sistema. Sin esta linea, Play Store esconde la app en esos aparatos.
+    -->
+    <uses-feature
+        android:name="android.hardware.telephony"
+        android:required="false" />
 
     <application
         android:allowBackup="false"

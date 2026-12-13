@@ -125,6 +125,17 @@ Todas las mejoras relevantes del proyecto se documentan aquí.
 - `CompanionSpeaker.speak` admite silencio, corte de locución y repetición (`flush`).
 - Textos cortados en botones ("ACTUALIZAR" → "OTRA VEZ", "MÁS COSAS", "DÓNDE ESTOY") y pies de
   tarjeta recortados en radio y linterna.
+- Lint sin deuda congelada: desaparece `app/lint-baseline.xml`. Los 9 errores que tenía dentro están
+  arreglados de verdad, no silenciados: el permiso de ubicación se maneja en el código
+  (`SecurityException` explícita en `PlaceLocator`), los 4 atributos de tema que llegaron después de
+  Android 8.0 viven en `values-v27` y `values-v29`, `setSilenceCall` va protegido por versión en
+  `CallGuardService` y `android.hardware.telephony` se declara como opcional en el manifiesto.
+- La app ya no se esconde en tablets ni Chromebooks sin teléfono: tener permiso de llamada y de SMS
+  no exige el hardware de telefonía, y la emergencia cae al marcador del sistema.
+- `CallGuardService` habría reventado con `NoSuchMethodError` si el sistema le hubiera consultado una
+  llamada en Android 8 u 9: `setSilenceCall` no existe hasta Android 10.
+- AQUÍ ESTOY ya no se cae si la familia retira el permiso de ubicación con la app abierta: la llamada
+  al GPS captura el `SecurityException` y se usa la última posición conocida, marcada como tal.
 
 ### Planned
 - Endurecimiento de migraciones Room sin pérdida de datos.
