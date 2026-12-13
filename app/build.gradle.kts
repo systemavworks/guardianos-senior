@@ -30,6 +30,11 @@ android {
         }
     }
 
+    sourceSets {
+        // Los tests de instrumentacion leen los esquemas exportados para comprobar las migraciones.
+        getByName("androidTest").assets.srcDir("${project.projectDir}/schemas")
+    }
+
     compileOptions {
         sourceCompatibility = JavaVersion.VERSION_17
         targetCompatibility = JavaVersion.VERSION_17
@@ -43,6 +48,20 @@ android {
         compose = true
         buildConfig = true
     }
+
+    lint {
+        // La deuda que ya habia (permisos de ubicacion, atributos de tema por encima de minSdk y
+        // features de telefonia) queda congelada aqui para que el CI pueda nacer verde. Cualquier
+        // error NUEVO sigue rompiendo el build; los 9 congelados se pagan en los PR de UX y de
+        // tecnica.
+        baseline = file("lint-baseline.xml")
+    }
+}
+
+// Room escribe aqui el esquema JSON de cada version de la base de datos. Se versiona en el repo para
+// poder escribir migraciones a mano y comprobarlas con MigrationTestHelper.
+ksp {
+    arg("room.schemaLocation", "${project.projectDir}/schemas")
 }
 
 dependencies {
@@ -79,4 +98,9 @@ dependencies {
     testImplementation("junit:junit:4.13.2")
     androidTestImplementation("androidx.test.ext:junit:1.1.5")
     androidTestImplementation("androidx.test.espresso:espresso-core:3.5.1")
+    // La pantalla de emergencia es lo unico que el mayor tiene que saber usar: se prueba con Compose
+    // en el emulador, no a ojo. ui-test-manifest aporta la actividad vacia que monta el contenido.
+    androidTestImplementation(platform("androidx.compose:compose-bom:2024.10.01"))
+    androidTestImplementation("androidx.compose.ui:ui-test-junit4")
+    debugImplementation("androidx.compose.ui:ui-test-manifest")
 }
